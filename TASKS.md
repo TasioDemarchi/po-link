@@ -3,15 +3,19 @@
 Todos los hitos y tareas comienzan Pendiente. Estados tareas: Pendiente, En progreso, Completada, Bloqueada. Estados hitos: Pendiente, En progreso, Pendiente de revisión, Requiere correcciones, Completado. Registrar evidencia, fecha, versión de ambos equipos y referencia Git inicial al comenzar cada hito. Completar solo con aceptación y revisión cuando corresponda. Revisiones obligatorias bloquean siguiente hito salvo autorización explícita.
 
 ## H1 — Viabilidad técnica
-Estado: Pendiente. Base Git: por registrar. Dependencias: ninguna. Fecha límite: siete días desde inicio.
+Estado: En progreso. Base Git: `edce110aade5c2bd731f2c561939f024f7bb7aaf`. Dependencias: ninguna. Inicio: 2026-12-19. Fecha límite: 2026-12-26 (siete días desde inicio).
 Resultado: prueba de concepto de sesión original con monitor virtual adaptable y evidencia de rendimiento.
 
 | Tarea | Entorno | Dependencia | Aceptación y validación | Estado |
 |---|---|---|---|---|
-| T1 Inventario y monitor virtual | Linux | — | Registrar versiones GPU/Hyprland; preparar recuperación; crear, cambiar modo y eliminar salida virtual con comandos verificables | Pendiente |
-| T2 Traslado y restauración | Linux | T1 | Mover workspaces reales, desactivar panel tras verificar salida virtual, restaurar panel y aplicaciones sin pérdida; probar tapa | Pendiente |
+| T1 Inventario y monitor virtual | Linux | — | Registrar versiones GPU/Hyprland; preparar recuperación; crear, cambiar modo y eliminar salida virtual con comandos verificables | Completada |
+| T2 Traslado y restauración | Linux | T1 | Mover workspaces reales, desactivar panel tras verificar salida virtual, restaurar panel y aplicaciones sin pérdida; probar tapa | Completada |
 | T3 Transmisión y resize en vivo | Ambos | T2 | Evaluar alternativas Sunshine/Moonlight, Omarchy-Stream u otras; verificar resolución real durante sesión, entradas y nitidez; registrar licencias y decisión de motor | Pendiente |
 | T4 Medición y decisión | Ambos | T3 | Medir objetivos SPEC, incluyendo impacto en juego, RTT separado de latencia total; documentar método, límites, dependencias y decisión continuar/replantear | Pendiente |
+
+Evidencia T1 (2026-12-19): Omarchy 4.6.1, Hyprland 0.57.2, AMD Krackan2 con amdgpu. Creación, cambio de modo a 1920×1080, 3440×1440 y 1080×1920 a 60 Hz, y eliminación de salida headless mediante temporizador de usuario verificados en la sesión nativa. Panel físico activo con su modo original, tres workspaces ocupados conservados, estado de monitores de Omarchy restaurado y comprobado por hash. `bash -n scripts/h1-t1-monitor.sh` y `bash scripts/h1-t1-monitor.sh` exitosos. Inventario, comandos, evidencia y recuperación en [docs/h1-t1-monitor-virtual.md](docs/h1-t1-monitor-virtual.md). Windows pendiente de inventario en tareas de ambos equipos. Sin bloqueos para T1.
+
+Evidencia T2 (2026-12-19): salida headless a 3440×1440@60 verificada, tres workspaces reales trasladados antes de desactivar eDP-1, panel físico reactivado antes de quitar el virtual y ventanas/PIDs e IDs originales recuperados. La primera recuperación detectó una colisión de IDs por la renumeración de Omarchy; se corrigió y la segunda ejecución completa del temporizador finalizó con código 0. Prueba física de tapa cerrada/abierta con inhibidor temporal superada: logind confirmó ambas transiciones, IPC respondió, salida virtual con DPMS activo y tres ventanas conservadas; recuperación automática finalizó con código 0. Tapa abierta, inhibidor liberado, panel físico y workspaces originales verificados, hashes de configuración y estado iguales a los iniciales. Sintaxis Python y `git diff --check` verificados. Evidencia y procedimiento en [docs/h1-t2-traslado-restauracion.md](docs/h1-t2-traslado-restauracion.md). Sin bloqueos para T2. Siguiente tarea T3 requiere ambos equipos; sincronizar el repositorio en Windows antes de iniciarla.
 
 Aceptación hito: misma sesión, resize real en vivo, recuperación y rendimiento con evidencia. Verificación: demostración nativa y registro reproducible. Si falla o evidencia insuficiente, detener y replantear con usuario. Revisión independiente: Sí. Motivo: arquitectura difícil de revertir; focos: viabilidad real, licencias, captura/encoder, gestión de salida, método de medición y recuperación.
 
