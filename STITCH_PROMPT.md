@@ -1,0 +1,10 @@
+# Prompt para Google Stitch — po-link V1
+
+Diseñá una aplicación desktop nativa para Windows llamada po-link. Usuario: desarrollador que utiliza una PC gamer Windows con monitor ultrawide 3440×1440 y controla su notebook Omarchy por LAN. No es una web ni una app móvil. La ventana debe funcionar también en tamaños compactos (inicio de referencia 560×380, escritorio remoto redimensionable libremente). Estética minimalista Linear, modo oscuro Kanagawa: Sumi Ink #1F1F28 fondo, Wave Blue #223249 superficies, Fuji White #DCD7BA texto principal, Spring Blue #7FB4CA acción, Spring Green #98BB6C éxito, Fuji Gray #727169 secundario con contraste suficiente. Densidad moderada, tipografía clara, bordes discretos, sin ilustraciones, dashboards ni decoración.
+
+Pantallas y estados:
+1. Inicio compacto: barra nativa con título po-link y controles de ventana; lista de dispositivos vinculados (ejemplo Omarchy, disponible, Ethernet), acción Conectar, Vincular dispositivo, configuración discreta. Mostrar estados desconectado, conectando, reconectando y error. No introducir múltiples sesiones simultáneas.
+2. Vinculación: descubrimiento local, IP manual como alternativa, autorización en notebook, confirmación de identidad y errores. Configuración: conexión automática al dispositivo vinculado, revocar vínculo y preferencia de overlay. No cuentas externas.
+3. Sesión: escritorio Linux de ejemplo con IDE y terminal ocupando toda el área útil; controles nativos de ventana, desconectar y menú discreto de overlay. Mostrar variantes oculto, básico (RTT 4 ms, 60 FPS) y detallado (RTT, FPS, bitrate, pérdida, decodificación cuando disponible). Valores inventados solo para maqueta. Mostrar ejemplos de ventana vertical y ultrawide con contenido reorganizado, no estirado. La barra de herramientas no debe interferir con el escritorio remoto. Estado de reconexión y error recuperable.
+
+No diseñar interfaz Linux, gaming, audio, 120 FPS, archivos, cuentas, acceso por Internet ni múltiples conexiones. Priorizar una experiencia que se sienta como abrir una ventana nativa de Windows. Entregar pantallas y DESIGN.md si está disponible.
