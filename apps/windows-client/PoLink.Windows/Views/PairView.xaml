@@ -1,0 +1,54 @@
+<UserControl x:Class="PoLink.Windows.Views.PairView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:PoLink.Windows.Controls">
+    <Grid Margin="24">
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Discovery}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                <Grid Margin="0,0,0,12"><StackPanel><TextBlock Text="Buscar en la red local" Style="{StaticResource Heading}"/><TextBlock Text="Equipos disponibles en la misma LAN" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel><controls:StatusBadge Text="Buscando" Tone="Primary" HorizontalAlignment="Right" VerticalAlignment="Top"/></Grid>
+                <Border Style="{StaticResource SelectedCard}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><TextBlock Text="Seleccionado" Foreground="{StaticResource Primary}" FontSize="12" VerticalAlignment="Center"/></StackPanel><TextBlock Text="{Binding IdentityDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/></StackPanel><TextBlock Grid.Column="1" Text="✓" Foreground="{StaticResource Primary}" FontSize="20" VerticalAlignment="Center"/></Grid></Border>
+                <Button Content="¿No aparece? Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,12,0,0"/>
+            </StackPanel></ScrollViewer>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Solicitar vínculo" Style="{StaticResource PrimaryButton}" Command="{Binding PairAction}" CommandParameter="Request"/></StackPanel></Border>
+        </Grid>
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel><TextBlock Text="Buscar en la red local" Style="{StaticResource Heading}"/><TextBlock Text="No se encontraron equipos disponibles en la misma LAN." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,12,0,0"/><Button Content="Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,12,0,0"/></StackPanel>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><StackPanel HorizontalAlignment="Right" Orientation="Horizontal"><Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Reintentar" Style="{StaticResource PrimaryButton}" Command="{Binding PairAction}" CommandParameter="Discovery"/></StackPanel></Border>
+        </Grid>
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Manual}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                <TextBlock Text="Conexión por IP manual" Style="{StaticResource Heading}"/><TextBlock Text="Usá la dirección IP privada asignada a Omarchy en tu router." Style="{StaticResource Caption}" Margin="0,4,0,16"/>
+                <TextBlock Text="Dirección IP en LAN" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/><TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Dirección IP en LAN"/>
+                <TextBlock Text="Ejemplo de dirección en la red local." Style="{StaticResource Caption}" Margin="0,6,0,12"/>
+                <Button Content="← Volver al descubrimiento automático" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Discovery"/>
+            </StackPanel></ScrollViewer>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Buscar equipo" Style="{StaticResource PrimaryButton}" Command="{Binding PairAction}" CommandParameter="Search"/></StackPanel></Border>
+        </Grid>
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Waiting}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                <TextBlock Text="Esperando autorización" Style="{StaticResource Heading}"/><TextBlock Text="Confirmá la solicitud de vínculo directamente en la notebook Omarchy antes de continuar." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,12,0,12"/>
+                <Border Style="{StaticResource CardStyle}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="28"/><RowDefinition Height="28"/></Grid.RowDefinitions>
+                    <TextBlock Text="Equipo destino" Style="{StaticResource Caption}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding DeviceName}" Style="{StaticResource Title}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Text="Dirección IP" Style="{StaticResource Caption}" VerticalAlignment="Center"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Address}" Style="{StaticResource Mono}" Foreground="{StaticResource Text}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="2" Text="Identidad (SHA-256)" Style="{StaticResource Caption}" VerticalAlignment="Center"/><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FullFingerprint}" Style="{StaticResource Mono}" Foreground="{StaticResource Primary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid></Border>
+                <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Esperando autorización local"/>
+            </StackPanel></ScrollViewer>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><Grid><TextBlock Text="La solicitud expira en 60 s · Demo" Style="{StaticResource Caption}" VerticalAlignment="Center"/><Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" HorizontalAlignment="Right"/></Grid></Border>
+        </Grid>
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel><TextBlock Text="No se completó el vínculo" Style="{StaticResource Heading}" Margin="0,0,0,12"/><Border Style="{StaticResource ErrorCard}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="!" FontSize="20" Foreground="{StaticResource Error}" Margin="0,0,12,0"/><StackPanel Grid.Column="1"><TextBlock Text="Autorización rechazada o expirada" Style="{StaticResource Title}" Foreground="{StaticResource Error}"/><TextBlock Text="Omarchy no confirmó la identidad dentro del tiempo límite. Verificá que ambos equipos estén en la misma LAN." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid></Border></StackPanel>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Reintentar" Command="{Binding PairAction}" CommandParameter="Discovery" Style="{StaticResource PrimaryButton}"/></StackPanel></Border>
+        </Grid>
+        <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Linked}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel><TextBlock Text="Dispositivo vinculado" Style="{StaticResource Heading}" Margin="0,0,0,12"/><Border Style="{StaticResource SuccessCard}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="✓" FontSize="20" Foreground="{StaticResource Success}" Margin="0,0,12,0"/><StackPanel Grid.Column="1"><TextBlock Text="Omarchy verificado y autorizado" Style="{StaticResource Title}" Foreground="{StaticResource Success}"/><TextBlock Text="Identidad de ejemplo 4F:9A:2C:8E confirmada en esta vista simulada. Ya podés explorar el inicio." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid></Border></StackPanel>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><Button Content="Ir al inicio" Style="{StaticResource PrimaryButton}" Command="{Binding PairAction}" CommandParameter="Finish" HorizontalAlignment="Right"/></Border>
+        </Grid>
+    </Grid>
+</UserControl>

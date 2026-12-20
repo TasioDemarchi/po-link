@@ -1,0 +1,264 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>po-link — Inicio Compacto</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1F1F28',
+        'on-background': '#DCD7BA',
+        'surface': '#1F1F28',
+        'on-surface': '#DCD7BA',
+        'surface-container-low': '#1A1A22',
+        'surface-container': '#242430',
+        'surface-container-high': '#2A2A37',
+        'surface-selected': '#223249',
+        'on-surface-selected': '#DCD7BA',
+        'on-surface-variant': '#A6A69C',
+        'primary': '#7FB4CA',
+        'on-primary': '#1F1F28',
+        'primary-container': '#223249',
+        'on-primary-container': '#DCD7BA',
+        'secondary': '#2D2D3A',
+        'on-secondary': '#DCD7BA',
+        'outline': '#363646',
+        'outline-variant': '#2A2A37',
+        'outline-muted': '#727169',
+        'success': '#98BB6C',
+        'on-success': '#1F1F28',
+        'success-container': '#233022',
+        'on-success-container': '#98BB6C',
+        'error': '#E46876',
+        'on-error': '#1F1F28',
+        'error-container': '#382228',
+        'on-error-container': '#E46876',
+        'warning': '#E6C384',
+        'on-warning': '#1F1F28',
+        'warning-container': '#352E22',
+        'on-warning-container': '#E6C384',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-xs': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    @keyframes indeterminate {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .animate-indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-surface-container-low text-on-background min-h-[1024px] flex flex-col items-center justify-center gap-lg p-xl font-body" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Selector de estado para validación de preview (fuera de la ventana nativa) -->
+  <nav aria-label="Estados de preview" class="flex flex-wrap items-center justify-center gap-xs bg-surface-container border border-outline rounded-md p-xs">
+    <span class="font-label text-label-md text-on-surface-variant px-sm" data-design-text-token="label-md">Estado:</span>
+    <button type="button" onclick="setHomeState(&#39;disponible&#39;)" data-state-btn="disponible" class="state-btn px-md py-xs rounded font-label text-label-md bg-surface-selected text-on-surface-selected">Disponible</button>
+    <button type="button" onclick="setHomeState(&#39;conectando&#39;)" data-state-btn="conectando" class="state-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Conectando</button>
+    <button type="button" onclick="setHomeState(&#39;nodisponible&#39;)" data-state-btn="nodisponible" class="state-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">No disponible</button>
+    <button type="button" onclick="setHomeState(&#39;error&#39;)" data-state-btn="error" class="state-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Error</button>
+    <button type="button" onclick="setHomeState(&#39;vacio&#39;)" data-state-btn="vacio" class="state-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Sin dispositivos</button>
+  </nav>
+
+  <!-- Ventana nativa Windows: 560 x 380 DIP -->
+  <main class="w-[560px] min-h-[380px] bg-surface border border-outline rounded-md flex flex-col justify-between overflow-hidden shadow-lg">
+
+    <!-- Barra de título nativa de Windows -->
+    <header class="h-9 bg-surface-container-low border-b border-outline-variant flex items-center justify-between pl-md select-none">
+      <div class="flex items-center gap-sm">
+        <span class="w-2 h-2 rounded-sm bg-primary" aria-hidden="true"></span>
+        <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">po-link</span>
+      </div>
+      <div class="flex items-center h-full">
+        <button type="button" aria-label="Minimizar" title="Minimizar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-state-change">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="5" width="8" height="1" fill="currentColor"></rect></svg>
+        </button>
+        <button type="button" aria-label="Maximizar" title="Maximizar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-state-change">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"></rect></svg>
+        </button>
+        <button type="button" aria-label="Cerrar" title="Cerrar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-error hover:text-on-error transition-colors duration-state-change">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.2"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Contenido principal -->
+    <section class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <!-- Cabecera de sección -->
+        <div class="flex items-center justify-between">
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Dispositivos</h1>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Configuración" title="Configuración" class="inline-flex items-center gap-xs px-sm py-xs rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">settings</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Configuración</span>
+          </button>
+        </div>
+
+        <!-- Estado: Disponible -->
+        <article id="panel-disponible" data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="rounded-md bg-surface-container border border-outline p-lg flex items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Omarchy</span>
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-success-container text-on-success-container">
+                <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                <span class="font-label text-label-md" data-design-text-token="label-md">Disponible</span>
+              </span>
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Ethernet · 192.168.1.42</span>
+          </div>
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center px-lg py-sm rounded bg-primary text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Conectar</span>
+          </button>
+        </article>
+
+        <!-- Estado: Conectando -->
+        <article id="panel-conectando" hidden class="rounded-md bg-surface-selected border border-primary/40 p-lg flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-md">
+            <div class="flex flex-col gap-xs">
+              <div class="flex items-center gap-sm">
+                <span class="font-title text-title-md text-on-surface-selected" data-design-text-token="title-md">Omarchy</span>
+                <span role="status" class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-primary-container text-primary border border-primary/30">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">sync</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Conectando</span>
+                </span>
+              </div>
+              <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">Negociando sesión segura en LAN...</span>
+            </div>
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Cancelar</span>
+            </button>
+          </div>
+          <div class="w-full h-1 bg-surface-container rounded-full overflow-hidden" role="progressbar" aria-label="Conectando con Omarchy">
+            <div class="w-1/3 h-full bg-primary rounded-full animate-indeterminate"></div>
+          </div>
+        </article>
+
+        <!-- Estado: No disponible -->
+        <article id="panel-nodisponible" hidden class="rounded-md bg-surface-container border border-outline p-lg flex items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Omarchy</span>
+              <span role="status" class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-container-high text-on-surface-variant">
+                <span class="w-1.5 h-1.5 rounded-full bg-outline-muted" aria-hidden="true"></span>
+                <span class="font-label text-label-md" data-design-text-token="label-md">No disponible</span>
+              </span>
+            </div>
+            <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">Sin respuesta en la red local</span>
+          </div>
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center px-md py-sm rounded bg-surface-container-high border border-outline text-on-surface hover:bg-surface-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Reintentar</span>
+          </button>
+        </article>
+
+        <!-- Estado: Error -->
+        <article id="panel-error" hidden class="rounded-md bg-error-container/40 border border-error/40 p-lg flex items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Omarchy</span>
+              <span data-component-id="badge-error" data-component-type="badge" data-component-variant="error" role="status" class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-error-container text-on-error-container">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">error_outline</span>
+                <span class="font-label text-label-md" data-design-text-token="label-md">Error de enlace</span>
+              </span>
+            </div>
+            <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">Tiempo de espera agotado al iniciar sesión (192.168.1.42).</span>
+          </div>
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Reintentar</span>
+          </button>
+        </article>
+
+        <!-- Estado: Sin dispositivos (vacío) -->
+        <article id="panel-vacio" hidden class="rounded-md bg-surface-container-low border border-outline-variant p-lg flex flex-col items-start gap-sm">
+          <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">No hay dispositivos vinculados</span>
+          <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+            Vinculá tu notebook Omarchy en la misma red local (LAN) para iniciar una sesión remota.
+          </p>
+        </article>
+      </div>
+
+      <!-- Pie de acciones secundarias -->
+      <footer class="flex items-center justify-between pt-sm border-t border-outline-variant">
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-sm px-md py-sm rounded bg-surface-container-low border border-outline text-on-surface hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">add</span>
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Vincular dispositivo</span>
+        </button>
+        <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">Solo red local (LAN) · V1</span>
+      </footer>
+    </section>
+
+  </main>
+
+  <script>
+    function setHomeState(state) {
+      const panels = ['disponible', 'conectando', 'nodisponible', 'error', 'vacio'];
+      panels.forEach((p) => {
+        const el = document.getElementById('panel-' + p);
+        if (el) el.hidden = (p !== state);
+      });
+      document.querySelectorAll('.state-btn').forEach((btn) => {
+        const active = btn.getAttribute('data-state-btn') === state;
+        btn.className = active
+          ? 'state-btn px-md py-xs rounded font-label text-label-md bg-surface-selected text-on-surface-selected'
+          : 'state-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface';
+      });
+    }
+  </script>
+
+
+</body></html>

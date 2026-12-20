@@ -1,0 +1,59 @@
+<UserControl x:Class="PoLink.Windows.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:PoLink.Windows.Controls">
+    <Grid Margin="24">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Margin="0,0,0,12">
+            <TextBlock Text="Dispositivos" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" AutomationProperties.Name="Configuración">
+                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Configuración" VerticalAlignment="Center"/></StackPanel>
+            </Button>
+        </Grid>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid VerticalAlignment="Top">
+                <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Available}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0"/><controls:StatusBadge Text="Disponible" Tone="Success" VerticalAlignment="Center"/></StackPanel>
+                            <TextBlock Text="{Binding NetworkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Conectar" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SelectedCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Connecting}">
+                    <StackPanel>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Conectando" Tone="Primary"/></StackPanel><TextBlock Text="Negociando sesión segura en LAN..." Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                            <Button Grid.Column="1" Content="Cancelar" Command="{Binding CancelConnection}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Conectando con Omarchy"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Unavailable}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="No disponible"/></StackPanel><TextBlock Text="Sin respuesta en la red local" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Reintentar" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource ErrorCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Error de enlace" Tone="Error"/></StackPanel><TextBlock Text="{Binding ErrorDescription}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Reintentar" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
+                    <StackPanel><TextBlock Text="No hay dispositivos vinculados" Style="{StaticResource Title}"/><TextBlock Text="Vinculá tu notebook Omarchy en la misma red local (LAN) para iniciar una sesión remota." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+        <Border Grid.Row="2" Style="{StaticResource SeparatorLine}" Padding="0,8,0,0" Margin="0,12,0,0">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Button Command="{Binding Navigate}" CommandParameter="Pair" AutomationProperties.Name="Vincular dispositivo">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="+" Foreground="{StaticResource Primary}" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Vincular dispositivo" VerticalAlignment="Center"/></StackPanel>
+                </Button>
+                <TextBlock Grid.Column="1" Text="Solo red local (LAN) · Demo" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

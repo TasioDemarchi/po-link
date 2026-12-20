@@ -1,0 +1,298 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>po-link — Vinculación de dispositivo</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="86bbdc5c9cd9c535===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1F1F28',
+        'on-background': '#DCD7BA',
+        'surface': '#1F1F28',
+        'on-surface': '#DCD7BA',
+        'surface-container-low': '#1A1A22',
+        'surface-container': '#242430',
+        'surface-container-high': '#2A2A37',
+        'surface-selected': '#223249',
+        'on-surface-selected': '#DCD7BA',
+        'on-surface-variant': '#A6A69C',
+        'primary': '#7FB4CA',
+        'on-primary': '#1F1F28',
+        'primary-container': '#223249',
+        'on-primary-container': '#DCD7BA',
+        'secondary': '#2D2D3A',
+        'on-secondary': '#DCD7BA',
+        'outline': '#363646',
+        'outline-variant': '#2A2A37',
+        'outline-muted': '#727169',
+        'success': '#98BB6C',
+        'on-success': '#1F1F28',
+        'success-container': '#233022',
+        'on-success-container': '#98BB6C',
+        'error': '#E46876',
+        'on-error': '#1F1F28',
+        'error-container': '#382228',
+        'on-error-container': '#E46876',
+        'warning': '#E6C384',
+        'on-warning': '#1F1F28',
+        'warning-container': '#352E22',
+        'on-warning-container': '#E6C384',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-xs': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    @keyframes indeterminate {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .animate-indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-surface-container-low text-on-background min-h-screen flex flex-col items-center justify-center gap-lg p-xl font-body">
+
+  <!-- Selector de estado para validación de preview -->
+  <nav aria-label="Estados de vinculación" class="flex flex-wrap items-center justify-center gap-xs bg-surface-container border border-outline rounded-md p-xs">
+    <span class="font-label text-label-md text-on-surface-variant px-sm" data-design-text-token="label-md">Paso:</span>
+    <button type="button" onclick="setPairState(&#39;descubrimiento&#39;)" data-pair-btn="descubrimiento" class="pair-btn px-md py-xs rounded font-label text-label-md bg-surface-selected text-on-surface-selected">Descubrimiento</button>
+    <button type="button" onclick="setPairState(&#39;manual&#39;)" data-pair-btn="manual" class="pair-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">IP manual</button>
+    <button type="button" onclick="setPairState(&#39;autorizacion&#39;)" data-pair-btn="autorizacion" class="pair-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Esperando autorización</button>
+    <button type="button" onclick="setPairState(&#39;error&#39;)" data-pair-btn="error" class="pair-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Rechazado / Error</button>
+    <button type="button" onclick="setPairState(&#39;vinculado&#39;)" data-pair-btn="vinculado" class="pair-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface">Vinculado</button>
+  </nav>
+
+  <!-- Diálogo compacto Windows: 560 x 420 DIP -->
+  <main class="w-[560px] min-h-[420px] bg-surface border border-outline rounded-md flex flex-col justify-between overflow-hidden shadow-lg">
+
+    <!-- Barra de título nativa -->
+    <header class="h-9 bg-surface-container-low border-b border-outline-variant flex items-center justify-between pl-md select-none">
+      <div class="flex items-center gap-sm">
+        <span class="w-2 h-2 rounded-sm bg-primary" aria-hidden="true"></span>
+        <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">po-link · Vincular dispositivo</span>
+      </div>
+      <div class="flex items-center h-full">
+        <button type="button" aria-label="Minimizar" title="Minimizar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="5" width="8" height="1" fill="currentColor"></rect></svg>
+        </button>
+        <button type="button" aria-label="Maximizar" title="Maximizar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"></rect></svg>
+        </button>
+        <button type="button" aria-label="Cerrar" title="Cerrar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-error hover:text-on-error">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.2"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Paso 1: Descubrimiento automático -->
+    <section id="pair-descubrimiento" class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <div>
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Buscar en la red local</h1>
+            <p class="font-body text-caption text-on-surface-variant mt-xs" data-design-text-token="caption">Equipos disponibles en la misma LAN</p>
+          </div>
+          <span class="inline-flex items-center gap-xs font-label text-label-md text-primary" data-design-text-token="label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">radar</span>
+            Buscando
+          </span>
+        </div>
+
+        <!-- Dispositivo encontrado seleccionado -->
+        <article data-component-id="card-selected" data-component-type="card" data-component-variant="selected" class="rounded-md bg-surface-selected border border-primary/50 p-lg flex items-center justify-between gap-md">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <span class="font-title text-title-md text-on-surface-selected" data-design-text-token="title-md">Omarchy</span>
+              <span class="font-label text-label-md text-primary" data-design-text-token="label-md">Seleccionado</span>
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">192.168.1.42 · Huella 4F:9A:2C:8E</span>
+          </div>
+          <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">check_circle</span>
+        </article>
+
+        <button type="button" onclick="setPairState(&#39;manual&#39;)" class="self-start inline-flex items-center gap-xs font-label text-label-md text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lan</span>
+          <span data-design-text-token="label-md">¿No aparece? Ingresar IP manual</span>
+        </button>
+      </div>
+
+      <footer class="flex items-center justify-end gap-sm pt-md border-t border-outline-variant">
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high font-label text-label-lg" data-design-text-token="label-lg">Cancelar</button>
+        <button onclick="setPairState(&#39;autorizacion&#39;)" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-lg py-sm rounded bg-primary text-on-primary hover:opacity-90 font-label text-label-lg" data-design-text-token="label-lg">Solicitar vínculo</button>
+      </footer>
+    </section>
+
+    <!-- Paso 2: IP manual -->
+    <section id="pair-manual" hidden class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <div>
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Conexión por IP manual</h1>
+          <p class="font-body text-caption text-on-surface-variant mt-xs" data-design-text-token="caption">Usá la dirección IP privada asignada a Omarchy en tu router.</p>
+        </div>
+
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-xs w-full">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Dirección IP en LAN</span>
+          <input type="text" value="192.168.1.42" placeholder="192.168.1.x" class="w-full rounded bg-surface-container-low border border-outline px-md py-sm font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+          <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">Sin cuentas externas ni acceso por Internet</span>
+        </label>
+
+        <button type="button" onclick="setPairState(&#39;descubrimiento&#39;)" class="self-start inline-flex items-center gap-xs font-label text-label-md text-primary hover:underline">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-md">Volver al descubrimiento automático</span>
+        </button>
+      </div>
+
+      <footer class="flex items-center justify-end gap-sm pt-md border-t border-outline-variant">
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high font-label text-label-lg" data-design-text-token="label-lg">Cancelar</button>
+        <button onclick="setPairState(&#39;autorizacion&#39;)" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-lg py-sm rounded bg-primary text-on-primary hover:opacity-90 font-label text-label-lg" data-design-text-token="label-lg">Buscar equipo</button>
+      </footer>
+    </section>
+
+    <!-- Paso 3: Esperando autorización en Omarchy -->
+    <section id="pair-autorizacion" hidden class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Esperando autorización</h1>
+        <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+          Confirmá la solicitud de vínculo directamente en la notebook <strong class="text-on-surface font-medium">Omarchy</strong> antes de continuar.
+        </p>
+
+        <div class="rounded-md bg-surface-container border border-outline p-lg flex flex-col gap-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Equipo destino</span>
+            <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Omarchy</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Dirección IP</span>
+            <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">192.168.1.42</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Identidad (SHA-256)</span>
+            <span class="font-mono text-mono-sm text-primary" data-design-text-token="mono-sm">4F:9A:2C:8E:11:B7</span>
+          </div>
+        </div>
+
+        <div class="w-full h-1 bg-surface-container rounded-full overflow-hidden" role="progressbar" aria-label="Esperando autorización local">
+          <div class="w-1/3 h-full bg-primary rounded-full animate-indeterminate"></div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-between pt-md border-t border-outline-variant">
+        <span class="font-body text-caption text-on-surface-variant" data-design-text-token="caption">La solicitud expira en 60 s</span>
+        <button onclick="setPairState(&#39;descubrimiento&#39;)" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high font-label text-label-lg" data-design-text-token="label-lg">Cancelar</button>
+      </footer>
+    </section>
+
+    <!-- Paso 4: Error / Rechazado / Expirado -->
+    <section id="pair-error" hidden class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">No se completó el vínculo</h1>
+        <div class="rounded-md bg-error-container/40 border border-error/40 p-lg flex items-start gap-md">
+          <span class="material-symbols-outlined text-[20px] text-error mt-0.5" aria-hidden="true">error_outline</span>
+          <div class="flex flex-col gap-xs">
+            <span class="font-title text-title-md text-on-error-container" data-design-text-token="title-md">Autorización rechazada o expirada</span>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Omarchy no confirmó la identidad dentro del tiempo límite. Verificá que ambos equipos estén en la misma LAN.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-end gap-sm pt-md border-t border-outline-variant">
+        <button onclick="setPairState(&#39;descubrimiento&#39;)" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-md py-sm rounded bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high font-label text-label-lg" data-design-text-token="label-lg">Cancelar</button>
+        <button onclick="setPairState(&#39;autorizacion&#39;)" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-lg py-sm rounded bg-primary text-on-primary hover:opacity-90 font-label text-label-lg" data-design-text-token="label-lg">Reintentar</button>
+      </footer>
+    </section>
+
+    <!-- Paso 5: Vinculado (solo tras verificar identidad y autorización) -->
+    <section id="pair-vinculado" hidden class="flex-1 p-xl flex flex-col justify-between gap-lg">
+      <div class="flex flex-col gap-md">
+        <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Dispositivo vinculado</h1>
+        <div class="rounded-md bg-success-container/40 border border-success/40 p-lg flex items-start gap-md">
+          <span class="material-symbols-outlined text-[20px] text-success mt-0.5" aria-hidden="true">verified</span>
+          <div class="flex flex-col gap-xs">
+            <span class="font-title text-title-md text-on-success-container" data-design-text-token="title-md">Omarchy verificado y autorizado</span>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Identidad <span class="font-mono text-mono-sm text-on-surface">4F:9A:2C:8E</span> confirmada. Ya podés conectarte desde el inicio.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-end pt-md border-t border-outline-variant">
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-lg py-sm rounded bg-primary text-on-primary hover:opacity-90 font-label text-label-lg" data-design-text-token="label-lg">Ir al inicio</button>
+      </footer>
+    </section>
+
+  </main>
+
+  <script>
+    function setPairState(state) {
+      ['descubrimiento', 'manual', 'autorizacion', 'error', 'vinculado'].forEach((s) => {
+        const el = document.getElementById('pair-' + s);
+        if (el) el.hidden = (s !== state);
+      });
+      document.querySelectorAll('.pair-btn').forEach((btn) => {
+        const active = btn.getAttribute('data-pair-btn') === state;
+        btn.className = active
+          ? 'pair-btn px-md py-xs rounded font-label text-label-md bg-surface-selected text-on-surface-selected'
+          : 'pair-btn px-md py-xs rounded font-label text-label-md text-on-surface-variant hover:text-on-surface';
+      });
+    }
+  </script>
+
+
+</body></html>

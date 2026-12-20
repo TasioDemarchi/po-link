@@ -1,0 +1,173 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>po-link · Omarchy — Ventana Vertical</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="86bbdc5c9cd9c535===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1F1F28',
+        'on-background': '#DCD7BA',
+        'surface': '#1F1F28',
+        'on-surface': '#DCD7BA',
+        'surface-container-low': '#1A1A22',
+        'surface-container': '#242430',
+        'surface-container-high': '#2A2A37',
+        'surface-selected': '#223249',
+        'on-surface-selected': '#DCD7BA',
+        'on-surface-variant': '#A6A69C',
+        'primary': '#7FB4CA',
+        'on-primary': '#1F1F28',
+        'primary-container': '#223249',
+        'on-primary-container': '#DCD7BA',
+        'secondary': '#2D2D3A',
+        'on-secondary': '#DCD7BA',
+        'outline': '#363646',
+        'outline-variant': '#2A2A37',
+        'outline-muted': '#727169',
+        'success': '#98BB6C',
+        'on-success': '#1F1F28',
+        'success-container': '#233022',
+        'on-success-container': '#98BB6C',
+        'error': '#E46876',
+        'on-error': '#1F1F28',
+        'error-container': '#382228',
+        'on-error-container': '#E46876',
+        'warning': '#E6C384',
+        'on-warning': '#1F1F28',
+        'warning-container': '#352E22',
+        'on-warning-container': '#E6C384',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-xs': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-background min-h-screen flex flex-col font-body overflow-hidden">
+
+  <!-- Barra de título nativa Windows -->
+  <header class="h-9 bg-surface-container-low border-b border-outline-variant flex items-center justify-between pl-md select-none">
+    <div class="flex items-center gap-sm">
+      <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+      <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">po-link · Omarchy</span>
+      <span class="font-mono text-mono-xs text-on-surface-variant" data-design-text-token="mono-xs">540×924 · Vertical</span>
+    </div>
+    <div class="flex items-center h-full">
+      <button type="button" class="inline-flex items-center gap-xs px-sm py-xs rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md mr-xs">
+        <span data-design-text-token="label-md">Opciones</span>
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_drop_down</span>
+      </button>
+      <button type="button" aria-label="Minimizar" class="w-10 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="5" width="8" height="1" fill="currentColor"></rect></svg>
+      </button>
+      <button type="button" aria-label="Maximizar" class="w-10 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"></rect></svg>
+      </button>
+      <button type="button" aria-label="Cerrar" class="w-10 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-error hover:text-on-error">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.2"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Escritorio Linux reorganizado en vertical (apilado, sin estirar) -->
+  <main class="relative flex-1 bg-surface-container-low flex flex-col gap-sm p-sm">
+
+    <!-- Barra superior del escritorio Linux -->
+    <div class="h-7 bg-surface border border-outline-variant rounded px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+      <span class="text-primary">omarchy · vertical</span>
+      <span class="tabular-nums">192.168.1.42</span>
+    </div>
+
+    <!-- Panel superior: Editor -->
+    <section class="flex-1 bg-surface border border-outline-variant rounded flex flex-col overflow-hidden">
+      <div class="h-8 bg-surface-container-low border-b border-outline-variant px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+        <span>virtual_display.rs</span>
+        <span>Rust</span>
+      </div>
+      <div class="p-md font-mono text-mono-xs leading-relaxed text-on-surface space-y-xs">
+        <div><span class="text-on-surface-variant mr-sm select-none">14</span><span class="text-primary">pub fn</span> resize_virtual_output(w: <span class="text-success">u32</span>, h: <span class="text-success">u32</span>) {</div>
+        <div><span class="text-on-surface-variant mr-sm select-none">15</span>  <span class="text-on-surface-variant">// Monitor virtual adaptado al ancho vertical</span></div>
+        <div><span class="text-on-surface-variant mr-sm select-none">16</span>  compositor.apply_mode(w, h, <span class="text-success">60_000</span>);</div>
+        <div><span class="text-on-surface-variant mr-sm select-none">17</span>}</div>
+      </div>
+    </section>
+
+    <!-- Panel inferior: Terminal apilada debajo -->
+    <section class="flex-1 bg-surface border border-outline-variant rounded flex flex-col overflow-hidden">
+      <div class="h-8 bg-surface-container-low border-b border-outline-variant px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+        <span>zsh · ~/dev/po-link-host</span>
+        <span>tty2</span>
+      </div>
+      <div class="p-md font-mono text-mono-xs leading-relaxed text-on-surface-variant space-y-xs">
+        <div><span class="text-success">omarchy</span> $ po-link-host status</div>
+        <div>display: virtual-0 540x924@60Hz</div>
+        <div>scale: 100% · no-stretch</div>
+        <div class="text-success">status: streaming</div>
+      </div>
+    </section>
+
+    <!-- Overlay discreto no interactivo -->
+    <aside aria-hidden="true" class="pointer-events-none absolute bottom-md right-md bg-surface/90 border border-outline rounded px-md py-xs font-mono text-mono-xs text-on-surface tabular-nums flex flex-col items-end gap-xs">
+      <span>RTT 4 ms</span>
+      <span>60 FPS</span>
+    </aside>
+
+  </main>
+
+
+</body></html>

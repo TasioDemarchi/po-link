@@ -1,0 +1,55 @@
+<Window x:Class="PoLink.Windows.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:PoLink.Windows.Views"
+        Title="po-link · vista visual" Width="560" Height="380" MinWidth="440" MinHeight="340"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Surface}" Foreground="{StaticResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        WindowStyle="None" ResizeMode="CanResize" StateChanged="OnWindowStateChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="{StaticResource Outline}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Background="{StaticResource SurfaceLow}" BorderBrush="{StaticResource OutlineSubtle}" BorderThickness="0,0,0,1">
+                <Grid Margin="12,0,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid VerticalAlignment="Center" ClipToBounds="True">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Width="8" Height="8" Margin="0,0,8,0">
+                            <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{StaticResource Primary}"/><Setter Property="CornerRadius" Value="2"/><Style.Triggers><DataTrigger Binding="{Binding Screen}" Value="Session"><Setter Property="Background" Value="{StaticResource Success}"/><Setter Property="CornerRadius" Value="4"/></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Screen}" Value="Session"/><Condition Binding="{Binding Session}" Value="Reconnecting"/></MultiDataTrigger.Conditions><Setter Property="Background" Value="{StaticResource Warning}"/></MultiDataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Screen}" Value="Session"/><Condition Binding="{Binding Session}" Value="Error"/></MultiDataTrigger.Conditions><Setter Property="Background" Value="{StaticResource Error}"/></MultiDataTrigger></Style.Triggers></Style></Border.Style>
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding TitleText}" FontSize="12" FontWeight="Medium" Margin="0,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="2" Text="{Binding ModeDescription}" Style="{StaticResource Mono}" Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Session}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </Grid>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Stretch" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="OptionsButton" Style="{StaticResource GhostButton}" Margin="4,0" Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Session}" Click="OnOptionsClicked" AutomationProperties.Name="Opciones de sesión" ToolTip="Opciones de sesión">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Opciones"/><TextBlock Text="▾" Margin="5,0,0,0"/></StackPanel>
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Overlay de métricas" IsEnabled="False"/>
+                                    <MenuItem Header="Oculto" IsCheckable="True" Command="{Binding ChangeOverlay}" CommandParameter="Hidden"/>
+                                    <MenuItem Header="Básico (RTT y FPS)" IsCheckable="True" Command="{Binding ChangeOverlay}" CommandParameter="Basic"/>
+                                    <MenuItem Header="Detallado" IsCheckable="True" Command="{Binding ChangeOverlay}" CommandParameter="Detailed"/>
+                                    <Separator/>
+                                    <MenuItem Header="Desconectar" Foreground="{StaticResource Error}" Command="{Binding Disconnect}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimizar" AutomationProperties.Name="Minimizar"><Path Data="M 1,5 L 9,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Width="10" Height="10" Stretch="None"/></Button>
+                        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Click="OnMaximize" ToolTip="Maximizar" AutomationProperties.Name="Maximizar"><Path x:Name="MaximizeGlyph" Data="M 1.5,1.5 L 8.5,1.5 L 8.5,8.5 L 1.5,8.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Width="10" Height="10" Stretch="None"/></Button>
+                        <Button Style="{StaticResource CloseButton}" Click="OnClose" ToolTip="Cerrar" AutomationProperties.Name="Cerrar"><Path Data="M 2,2 L 8,8 M 8,2 L 2,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Width="10" Height="10" Stretch="None"/></Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Grid Grid.Row="1">
+                <views:HomeView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Home}"/>
+                <views:PairView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Pair}"/>
+                <views:SettingsView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Settings}"/>
+                <views:SessionView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Session}"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

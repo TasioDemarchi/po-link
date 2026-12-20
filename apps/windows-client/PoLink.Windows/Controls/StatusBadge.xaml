@@ -1,0 +1,23 @@
+<UserControl x:Class="PoLink.Windows.Controls.StatusBadge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="BadgeRoot" Focusable="False" AutomationProperties.Name="{Binding Text, ElementName=BadgeRoot}">
+    <Border CornerRadius="12" Padding="8,3">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource SurfaceHigh}"/>
+                <Setter Property="TextElement.Foreground" Value="{StaticResource Muted}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Tone, ElementName=BadgeRoot}" Value="Success"><Setter Property="Background" Value="{StaticResource SuccessSurface}"/><Setter Property="TextElement.Foreground" Value="{StaticResource Success}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=BadgeRoot}" Value="Primary"><Setter Property="Background" Value="{StaticResource Selected}"/><Setter Property="TextElement.Foreground" Value="{StaticResource Primary}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=BadgeRoot}" Value="Error"><Setter Property="Background" Value="{StaticResource ErrorSurface}"/><Setter Property="TextElement.Foreground" Value="{StaticResource Error}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=BadgeRoot}" Value="Warning"><Setter Property="Background" Value="{StaticResource WarningSurface}"/><Setter Property="TextElement.Foreground" Value="{StaticResource Warning}"/></DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <StackPanel Orientation="Horizontal">
+            <Ellipse Width="6" Height="6" Fill="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+            <TextBlock Text="{Binding Text, ElementName=BadgeRoot}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
+        </StackPanel>
+    </Border>
+</UserControl>

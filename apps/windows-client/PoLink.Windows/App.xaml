@@ -1,0 +1,15 @@
+<Application x:Class="PoLink.Windows.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:preview="clr-namespace:PoLink.Windows.Preview"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Kanagawa.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <preview:StateVisibilityConverter x:Key="StateVisibility"/>
+            <BooleanToVisibilityConverter x:Key="BoolVisibility"/>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

@@ -1,0 +1,293 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>po-link · Omarchy — Sesión Remota</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1F1F28',
+        'on-background': '#DCD7BA',
+        'surface': '#1F1F28',
+        'on-surface': '#DCD7BA',
+        'surface-container-low': '#1A1A22',
+        'surface-container': '#242430',
+        'surface-container-high': '#2A2A37',
+        'surface-selected': '#223249',
+        'on-surface-selected': '#DCD7BA',
+        'on-surface-variant': '#A6A69C',
+        'primary': '#7FB4CA',
+        'on-primary': '#1F1F28',
+        'primary-container': '#223249',
+        'on-primary-container': '#DCD7BA',
+        'secondary': '#2D2D3A',
+        'on-secondary': '#DCD7BA',
+        'outline': '#363646',
+        'outline-variant': '#2A2A37',
+        'outline-muted': '#727169',
+        'success': '#98BB6C',
+        'on-success': '#1F1F28',
+        'success-container': '#233022',
+        'on-success-container': '#98BB6C',
+        'error': '#E46876',
+        'on-error': '#1F1F28',
+        'error-container': '#382228',
+        'on-error-container': '#E46876',
+        'warning': '#E6C384',
+        'on-warning': '#1F1F28',
+        'warning-container': '#352E22',
+        'on-warning-container': '#E6C384',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'mono-xs': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-background min-h-[1024px] flex flex-col font-body overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Barra de título nativa Windows: chrome mínimo, sin barra permanente sobre el escritorio -->
+  <header class="h-9 bg-surface-container-low border-b border-outline-variant flex items-center justify-between pl-md select-none relative z-30">
+    <div class="flex items-center gap-sm">
+      <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+      <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">po-link · Omarchy</span>
+      <span class="font-mono text-mono-xs text-on-surface-variant" data-design-text-token="mono-xs">3440×1440 · Virtual</span>
+    </div>
+
+    <div class="flex items-center h-full">
+      <!-- Menú discreto de Opciones -->
+      <div class="relative h-full flex items-center mr-sm">
+        <button id="options-btn" type="button" onclick="toggleOptionsMenu()" aria-expanded="false" class="inline-flex items-center gap-xs px-sm py-xs rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md transition-colors duration-state-change">
+          <span data-design-text-token="label-md">Opciones</span>
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_drop_down</span>
+        </button>
+
+        <!-- Dropdown de Opciones -->
+        <div id="options-menu" hidden class="absolute right-0 top-9 w-64 rounded-md bg-surface-container border border-outline shadow-xl p-sm flex flex-col gap-xs z-40">
+          <span class="px-sm py-xs font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Overlay de métricas</span>
+          <button type="button" onclick="setSessionOverlay(&#39;oculto&#39;)" data-sov="oculto" class="sov-item flex items-center justify-between px-sm py-xs rounded text-left font-label text-label-md text-on-surface hover:bg-surface-container-high">
+            <span>Oculto</span>
+          </button>
+          <button type="button" onclick="setSessionOverlay(&#39;basico&#39;)" data-sov="basico" class="sov-item flex items-center justify-between px-sm py-xs rounded text-left font-label text-label-md bg-surface-selected text-on-surface-selected">
+            <span>Básico (RTT y FPS)</span>
+            <span class="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">check</span>
+          </button>
+          <button type="button" onclick="setSessionOverlay(&#39;detallado&#39;)" data-sov="detallado" class="sov-item flex items-center justify-between px-sm py-xs rounded text-left font-label text-label-md text-on-surface hover:bg-surface-container-high">
+            <span>Detallado</span>
+          </button>
+
+          <div class="my-xs border-t border-outline-variant"></div>
+          <span class="px-sm py-xs font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Simular estado (preview)</span>
+          <button type="button" onclick="setSessionState(&#39;activa&#39;)" class="px-sm py-xs rounded text-left font-label text-label-md text-on-surface hover:bg-surface-container-high">Sesión activa</button>
+          <button type="button" onclick="setSessionState(&#39;reconectando&#39;)" class="px-sm py-xs rounded text-left font-label text-label-md text-warning hover:bg-surface-container-high">Reconectando</button>
+          <button type="button" onclick="setSessionState(&#39;error&#39;)" class="px-sm py-xs rounded text-left font-label text-label-md text-error hover:bg-surface-container-high">Error recuperable</button>
+
+          <div class="my-xs border-t border-outline-variant"></div>
+          <button type="button" class="flex items-center gap-sm px-sm py-xs rounded text-left font-label text-label-md text-error hover:bg-error-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">link_off</span>
+            <span>Desconectar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Controles nativos Windows -->
+      <button type="button" aria-label="Minimizar" title="Minimizar (conserva sesión)" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="5" width="8" height="1" fill="currentColor"></rect></svg>
+      </button>
+      <button type="button" aria-label="Restaurar" title="Restaurar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"></rect></svg>
+      </button>
+      <button type="button" aria-label="Cerrar" title="Cerrar y desconectar" class="w-11 h-full inline-flex items-center justify-center text-on-surface-variant hover:bg-error hover:text-on-error">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2L8 8M8 2L2 8" stroke="currentColor" stroke-width="1.2"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Área cliente: Escritorio Linux (Omarchy) ocupando el 100% -->
+  <main class="relative flex-1 bg-surface-container-low flex flex-col">
+
+    <!-- Escritorio Linux simulado (IDE + Terminal en layout ultrawide) -->
+    <div id="linux-desktop" class="flex-1 grid grid-cols-12 gap-sm p-sm">
+      <!-- Barra superior mínima del escritorio Linux -->
+      <div class="col-span-12 h-7 bg-surface border border-outline-variant rounded px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+        <div class="flex items-center gap-md">
+          <span class="text-primary">omarchy</span>
+          <span>1 · code</span>
+          <span>2 · term</span>
+        </div>
+        <span class="tabular-nums">lan0 · 192.168.1.42</span>
+      </div>
+
+      <!-- Panel izquierdo: Editor / IDE -->
+      <section class="col-span-7 bg-surface border border-outline-variant rounded flex flex-col overflow-hidden">
+        <div class="h-8 bg-surface-container-low border-b border-outline-variant px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+          <span>src/session/virtual_display.rs</span>
+          <span>UTF-8 · Rust</span>
+        </div>
+        <div class="p-lg font-mono text-mono-sm leading-relaxed text-on-surface space-y-xs">
+          <div><span class="text-on-surface-variant mr-md select-none">14</span><span class="text-primary">pub fn</span> resize_virtual_output(&amp;<span class="text-warning">mut</span> self, width: <span class="text-success">u32</span>, height: <span class="text-success">u32</span>) {</div>
+          <div><span class="text-on-surface-variant mr-md select-none">15</span>    <span class="text-on-surface-variant">// Adapta la resolución real al área útil en píxeles físicos</span></div>
+          <div><span class="text-on-surface-variant mr-md select-none">16</span>    <span class="text-primary">if</span> self.current_size == (width, height) { <span class="text-primary">return</span>; }</div>
+          <div><span class="text-on-surface-variant mr-md select-none">17</span>    self.compositor.apply_mode(width, height, <span class="text-success">60_000</span>);</div>
+          <div><span class="text-on-surface-variant mr-md select-none">18</span>    self.current_size = (width, height);</div>
+          <div><span class="text-on-surface-variant mr-md select-none">19</span>}</div>
+          <div><span class="text-on-surface-variant mr-md select-none">20</span></div>
+          <div><span class="text-on-surface-variant mr-md select-none">21</span><span class="text-primary">pub fn</span> pause_input_forwarding(&amp;<span class="text-warning">mut</span> self, paused: <span class="text-success">bool</span>) {</div>
+          <div><span class="text-on-surface-variant mr-md select-none">22</span>    self.input_gate.set_blocked(paused);</div>
+          <div><span class="text-on-surface-variant mr-md select-none">23</span>}</div>
+        </div>
+      </section>
+
+      <!-- Panel derecho: Terminal -->
+      <section class="col-span-5 bg-surface border border-outline-variant rounded flex flex-col overflow-hidden">
+        <div class="h-8 bg-surface-container-low border-b border-outline-variant px-md flex items-center justify-between font-mono text-mono-xs text-on-surface-variant">
+          <span>zsh · ~/dev/po-link-host</span>
+          <span>tty2</span>
+        </div>
+        <div class="p-lg font-mono text-mono-sm leading-relaxed text-on-surface-variant space-y-xs">
+          <div><span class="text-success">omarchy</span> <span class="text-primary">~/dev/po-link-host</span> $ cargo test --quiet</div>
+          <div class="text-on-surface">running 18 tests</div>
+          <div class="text-on-surface">..................</div>
+          <div class="text-success">test result: ok. 18 passed; 0 failed</div>
+          <div class="pt-sm"><span class="text-success">omarchy</span> <span class="text-primary">~/dev/po-link-host</span> $ po-link-host status</div>
+          <div>session: active (LAN 192.168.1.18)</div>
+          <div>display: virtual-0 3440x1440@60Hz</div>
+          <div>input: local-focus-gated</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Overlay opcional no interactivo: Básico -->
+    <aside id="overlay-basico" aria-hidden="true" class="pointer-events-none absolute bottom-lg right-lg bg-surface/90 border border-outline rounded px-md py-xs font-mono text-mono-xs text-on-surface tabular-nums flex flex-col items-end gap-xs z-20">
+      <span>RTT 4 ms</span>
+      <span>60 FPS</span>
+    </aside>
+
+    <!-- Overlay opcional no interactivo: Detallado -->
+    <aside id="overlay-detallado" hidden aria-hidden="true" class="pointer-events-none absolute bottom-lg right-lg bg-surface/95 border border-outline rounded px-md py-sm font-mono text-mono-xs text-on-surface tabular-nums grid grid-cols-2 gap-x-lg gap-y-xs z-20">
+      <span class="text-on-surface-variant">RTT</span><span class="text-right">4 ms</span>
+      <span class="text-on-surface-variant">FPS</span><span class="text-right">60</span>
+      <span class="text-on-surface-variant">Bitrate</span><span class="text-right">18.4 Mbps</span>
+      <span class="text-on-surface-variant">Pérdida</span><span class="text-right">0.0 %</span>
+      <span class="text-on-surface-variant">Decod.</span><span class="text-right">Hardware</span>
+      <span class="text-on-surface-variant">Modo</span><span class="text-right">3440×1440 · 60 Hz</span>
+    </aside>
+
+    <!-- Estado: Reconectando (último frame identificado como no actualizado, entrada pausada) -->
+    <div id="state-reconectando" hidden class="absolute inset-0 bg-surface/80 flex items-center justify-center p-xl z-25">
+      <div class="w-full max-w-md rounded-md bg-surface-container border border-warning/50 p-xl flex flex-col gap-md shadow-xl">
+        <div class="flex items-center gap-sm">
+          <span class="material-symbols-outlined text-[20px] text-warning" aria-hidden="true">sync</span>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Reconectando con Omarchy...</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+          El último frame mostrado no está actualizado. El envío de teclado y ratón permanece pausado hasta restablecer el enlace.
+        </p>
+        <div class="flex items-center justify-end gap-sm pt-sm">
+          <button type="button" onclick="setSessionState(&#39;activa&#39;)" class="px-md py-sm rounded bg-surface-container-high border border-outline text-on-surface font-label text-label-md">Desconectar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Estado: Error recuperable -->
+    <div id="state-error" hidden class="absolute inset-0 bg-surface flex items-center justify-center p-xl z-25">
+      <div class="w-full max-w-md rounded-md bg-surface-container border border-error/50 p-xl flex flex-col gap-md shadow-xl">
+        <div class="flex items-center gap-sm">
+          <span class="material-symbols-outlined text-[20px] text-error" aria-hidden="true">error_outline</span>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Se interrumpió la sesión</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+          Se perdió la conexión en la red local con Omarchy (192.168.1.42). No se envían entradas hasta reconectar.
+        </p>
+        <div class="flex items-center justify-end gap-sm pt-sm">
+          <button type="button" onclick="setSessionState(&#39;activa&#39;)" class="px-md py-sm rounded bg-surface-container-high border border-outline text-on-surface font-label text-label-md">Volver al inicio</button>
+          <button type="button" onclick="setSessionState(&#39;reconectando&#39;)" class="px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md">Reintentar</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    function toggleOptionsMenu() {
+      const menu = document.getElementById('options-menu');
+      const btn = document.getElementById('options-btn');
+      const willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      btn.setAttribute('aria-expanded', String(willOpen));
+    }
+    function setSessionOverlay(mode) {
+      document.getElementById('overlay-basico').hidden = (mode !== 'basico');
+      document.getElementById('overlay-detallado').hidden = (mode !== 'detallado');
+      document.querySelectorAll('.sov-item').forEach((item) => {
+        const active = item.getAttribute('data-sov') === mode;
+        item.className = active
+          ? 'sov-item flex items-center justify-between px-sm py-xs rounded text-left font-label text-label-md bg-surface-selected text-on-surface-selected'
+          : 'sov-item flex items-center justify-between px-sm py-xs rounded text-left font-label text-label-md text-on-surface hover:bg-surface-container-high';
+      });
+      document.getElementById('options-menu').hidden = true;
+    }
+    function setSessionState(st) {
+      document.getElementById('state-reconectando').hidden = (st !== 'reconectando');
+      document.getElementById('state-error').hidden = (st !== 'error');
+      document.getElementById('options-menu').hidden = true;
+    }
+  </script>
+
+
+</body></html>

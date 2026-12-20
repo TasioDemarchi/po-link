@@ -1,0 +1,77 @@
+<UserControl x:Class="PoLink.Windows.Views.SessionView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SizeChanged="OnViewportChanged" IsVisibleChanged="OnVisibilityChanged">
+    <UserControl.Resources>
+        <Style x:Key="DesktopPanel" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface}"/><Setter Property="BorderBrush" Value="{StaticResource OutlineSubtle}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="ClipToBounds" Value="True"/>
+        </Style>
+        <Style x:Key="PanelHeader" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceLow}"/><Setter Property="BorderBrush" Value="{StaticResource OutlineSubtle}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="12,0"/>
+        </Style>
+        <Style x:Key="Code" TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+            <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="LineHeight" Value="21"/><Setter Property="FontSize" Value="12"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid x:Name="ViewportRoot" Background="{StaticResource SurfaceLow}">
+        <Grid Margin="8">
+            <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="8"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource DesktopPanel}" Padding="12,0">
+                <Grid><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="omarchy" Style="{StaticResource Mono}" Foreground="{StaticResource Primary}" Margin="0,0,12,0"/><TextBlock x:Name="WorkspaceLabels" Text="1 · code     2 · term" Style="{StaticResource Mono}"/></StackPanel><TextBlock Text="lan0 · 192.168.1.42" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
+            </Border>
+            <Grid x:Name="DesktopLayout" Grid.Row="2">
+                <Grid.ColumnDefinitions><ColumnDefinition x:Name="EditorColumn" Width="7*"/><ColumnDefinition x:Name="ColumnGap" Width="8"/><ColumnDefinition x:Name="TerminalColumn" Width="5*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition x:Name="EditorRow" Height="*"/><RowDefinition x:Name="RowGap" Height="0"/><RowDefinition x:Name="TerminalRow" Height="0"/></Grid.RowDefinitions>
+                <Border x:Name="EditorPanel" Style="{StaticResource DesktopPanel}" Grid.Column="0" Grid.Row="0">
+                    <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Top" Style="{StaticResource PanelHeader}"><Grid><TextBlock Text="src/session/virtual_display.rs" Style="{StaticResource Mono}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,0,75,0"/><TextBlock Text="UTF-8 · Rust" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
+                        <ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <TextBlock Style="{StaticResource Code}" Margin="16" IsHitTestVisible="False">
+                                <Run Text="14  " Foreground="{StaticResource Muted}"/><Run Text="pub fn " Foreground="{StaticResource Primary}"/><Run Text="resize_virtual_output(w: "/><Run Text="u32" Foreground="{StaticResource Success}"/><Run Text=", h: "/><Run Text="u32" Foreground="{StaticResource Success}"/><Run Text=") {"/><LineBreak/>
+                                <Run Text="15  " Foreground="{StaticResource Muted}"/><Run Text="    // Adapta el modo a los píxeles físicos" Foreground="{StaticResource Muted}"/><LineBreak/>
+                                <Run Text="16  " Foreground="{StaticResource Muted}"/><Run Text="    compositor.apply_mode(w, h, "/><Run Text="60_000" Foreground="{StaticResource Success}"/><Run Text=");"/><LineBreak/>
+                                <Run Text="17  " Foreground="{StaticResource Muted}"/><Run Text="}"/><LineBreak/><LineBreak/>
+                                <Run Text="21  " Foreground="{StaticResource Muted}"/><Run Text="pub fn " Foreground="{StaticResource Primary}"/><Run Text="pause_input_forwarding(paused: bool) {"/><LineBreak/>
+                                <Run Text="22  " Foreground="{StaticResource Muted}"/><Run Text="    input_gate.set_blocked(paused);"/><LineBreak/>
+                                <Run Text="23  " Foreground="{StaticResource Muted}"/><Run Text="}"/>
+                            </TextBlock>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="TerminalPanel" Style="{StaticResource DesktopPanel}" Grid.Column="2" Grid.Row="0">
+                    <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Top" Style="{StaticResource PanelHeader}"><Grid><TextBlock Text="zsh · ~/dev/po-link-host" Style="{StaticResource Mono}" VerticalAlignment="Center" Margin="0,0,40,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/><TextBlock Text="tty2" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
+                        <ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <TextBlock Style="{StaticResource Code}" Margin="16" IsHitTestVisible="False">
+                                <Run Text="omarchy " Foreground="{StaticResource Success}"/><Run Text="~/dev/po-link-host" Foreground="{StaticResource Primary}"/><Run Text=" $ cargo test --quiet"/><LineBreak/>
+                                <Run Text="running 18 tests"/><LineBreak/><Run Text=".................."/><LineBreak/><Run Text="test result: ok. 18 passed; 0 failed" Foreground="{StaticResource Success}"/><LineBreak/><LineBreak/>
+                                <Run Text="omarchy " Foreground="{StaticResource Success}"/><Run Text="$ po-link-host status"/><LineBreak/>
+                                <Run Text="session: active · simulated"/><LineBreak/><Run Text="display: virtual-0 "/><Run Text="{Binding Viewport, Mode=OneWay}"/><Run Text="@60Hz"/><LineBreak/>
+                                <Run Text="input: local-focus-gated"/><LineBreak/><Run Text="status: visual preview" Foreground="{StaticResource Success}"/>
+                            </TextBlock>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" Padding="12,6" Background="#E61F1F28" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="6" IsHitTestVisible="False" Focusable="False" Visibility="{Binding Overlay, Converter={StaticResource StateVisibility}, ConverterParameter=Basic}">
+            <StackPanel><TextBlock Text="RTT 4 ms" FontFamily="{StaticResource MonoFont}" FontSize="12" HorizontalAlignment="Right"/><TextBlock Text="60 FPS" FontFamily="{StaticResource MonoFont}" FontSize="12" HorizontalAlignment="Right" Margin="0,4,0,0"/><TextBlock Text="Simulado" Style="{StaticResource Caption}" FontSize="10" HorizontalAlignment="Right"/></StackPanel>
+        </Border>
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" Padding="12,8" Background="#F21F1F28" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="6" IsHitTestVisible="False" Focusable="False" Visibility="{Binding Overlay, Converter={StaticResource StateVisibility}, ConverterParameter=Detailed}">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,16,0" TextElement.Foreground="{StaticResource Muted}" TextElement.FontFamily="{StaticResource MonoFont}" TextElement.FontSize="12"><TextBlock Text="RTT"/><TextBlock Text="FPS" Margin="0,4,0,0"/><TextBlock Text="Bitrate" Margin="0,4,0,0"/><TextBlock Text="Pérdida" Margin="0,4,0,0"/><TextBlock Text="Decod." Margin="0,4,0,0"/><TextBlock Text="Modo" Margin="0,4,0,0"/><TextBlock Text="Simulado" FontSize="10" Margin="0,4,0,0"/></StackPanel>
+                <StackPanel Grid.Column="1" TextElement.FontFamily="{StaticResource MonoFont}" TextElement.FontSize="12"><TextBlock Text="4 ms" TextAlignment="Right"/><TextBlock Text="60" TextAlignment="Right" Margin="0,4,0,0"/><TextBlock Text="18.4 Mbps" TextAlignment="Right" Margin="0,4,0,0"/><TextBlock Text="0.0 %" TextAlignment="Right" Margin="0,4,0,0"/><TextBlock Text="Hardware" TextAlignment="Right" Margin="0,4,0,0"/><TextBlock Text="{Binding OverlayModeDescription}" TextAlignment="Right" Margin="0,4,0,0"/></StackPanel>
+            </Grid>
+        </Border>
+        <Border Background="#D91F1F28" Visibility="{Binding Session, Converter={StaticResource StateVisibility}, ConverterParameter=Reconnecting}">
+            <Border Style="{StaticResource CardStyle}" BorderBrush="{StaticResource Warning}" Padding="24" MaxWidth="448" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel><TextBlock Text="↻  Reconectando con Omarchy..." Style="{StaticResource Title}" Foreground="{StaticResource Warning}"/><TextBlock Text="El último frame mostrado no está actualizado. El envío de teclado y ratón permanece pausado hasta restablecer el enlace." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,16"/><ProgressBar IsIndeterminate="True" Margin="0,0,0,12"/><Button Content="Desconectar" Command="{Binding Disconnect}" HorizontalAlignment="Right"/></StackPanel>
+            </Border>
+        </Border>
+        <Border Background="{StaticResource Surface}" Visibility="{Binding Session, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
+            <Border Style="{StaticResource CardStyle}" BorderBrush="{StaticResource Error}" Padding="24" MaxWidth="448" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel><TextBlock Text="!  Se interrumpió la sesión" Style="{StaticResource Title}" Foreground="{StaticResource Error}"/><TextBlock Text="{Binding SessionErrorDescription}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,12,0,16"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Volver al inicio" Command="{Binding Disconnect}" Margin="0,0,8,0"/><Button Content="Reintentar" Style="{StaticResource PrimaryButton}" Command="{Binding RetrySession}"/></StackPanel></StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</UserControl>
