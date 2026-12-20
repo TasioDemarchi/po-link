@@ -91,3 +91,18 @@ ss -lnt 'sport = :22'
 ```
 
 Se espera servicio inactivo y deshabilitado, ausencia de las excepciones Windows y ninguna escucha en el puerto 22. Se conserva la denegación UFW del puerto 22, la configuración restrictiva y la identidad Ed25519 para una futura autorización explícita.
+
+
+## Acceso permanente desde Omarchy hacia Windows (T8)
+
+El usuario autorizó esta conexión de desarrollo para automatizar comprobaciones Windows desde Omarchy. Windows OpenSSH Server quedó configurado por Codex Windows y reportado como limitado por firewall a 192.168.68.58 y 192.168.68.59. Desde Omarchy se comprobó `sshd` Running con inicio Auto y escucha 192.168.68.54:22. La consulta de reglas inbound Allow TCP/22 activas devolvió únicamente `po-link-ssh-allow-omarchy`, destino 192.168.68.54 y orígenes 192.168.68.58 y 192.168.68.59. Ambas rutas permitieron autenticación por clave pública dedicada y comprobación estricta de host.
+
+- Destino: `tachii-4gaming@192.168.68.54`, puerto 22, host DESKTOP-87TUUP2.
+- Identidad Ed25519 Windows cotejada con la huella comunicada por el usuario: `SHA256:vT0JHdC/rZ4p4BUiN+Azhjsoc68QfokSqpTTcOFn8uw`. Archivo dedicado `~/.ssh/known_hosts_po_link_windows`.
+- Clave Ed25519 privada exclusiva de Omarchy, fuera de Git y modo 0600: `~/.ssh/po_link_windows`. Huella pública: `SHA256:GLhsBcxdoTgcQxpgBKG3lDmWAYjQONLyhRXePsLCOUI`. El cliente OpenSSH informó ausencia de intercambio poscuántico en el servidor Windows; se verificó la identidad fijada.
+
+```bash
+ssh -i ~/.ssh/po_link_windows -o IdentitiesOnly=yes -o BatchMode=yes   -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts_po_link_windows   -o HostKeyAlgorithms=ssh-ed25519 tachii-4gaming@192.168.68.54
+```
+
+El acceso permite ejecutar compilaciones y comprobaciones de forma remota. Para pruebas gráficas WPF se utilizó una tarea temporal de ejecución interactiva del usuario Windows y se eliminó después de validar; la sesión SSH ordinaria no representó la sesión gráfica. El mecanismo SSH es exclusivamente infraestructura de desarrollo. Se conserva el acceso inverso Windows→Omarchy documentado arriba.

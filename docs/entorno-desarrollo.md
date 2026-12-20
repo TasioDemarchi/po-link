@@ -49,3 +49,8 @@ La identidad Ed25519 proporcionada por Codex Omarchy y el usuario coincide para 
 Ambas direcciones aceptaron la clave autorizada desde Windows (origen `192.168.68.54`, usuario `tachi`, código 0) y rechazaron el intento sin clave (código 255). Durante Gliff se comprobó el socket TCP con dirección local `192.168.68.59:22`, la ruta `enp195s0` de retorno a Windows, carrier activo y enlace negociado de 1000 Mbit/s. La configuración de acceso directo por Wi-Fi queda disponible para otras pruebas. El alias y el archivo de identidades ya existentes en Windows se reutilizaron sin cambios persistentes.
 
 Estas direcciones corresponden al entorno de pruebas de po-link. Registrar el medio de red efectivo en cada prueba conjunta y utilizar las direcciones reservadas como destinos manuales cuando sea necesario.
+
+
+### Acceso desde Omarchy a Windows (T8)
+
+El servidor OpenSSH de Windows escucha en 192.168.68.54:22 y se verificó inicio automático y acceso desde ambas interfaces Omarchy mediante clave dedicada y huella fijada. Usuario SSH `tachii-4gaming`. Los detalles y el comando con verificación estricta están en [ssh-desarrollo.md](ssh-desarrollo.md#acceso-permanente-desde-omarchy-hacia-windows-t8). La consulta remota de reglas activas confirmó la excepción TCP/22 `po-link-ssh-allow-omarchy`, restringida a 192.168.68.58 y 192.168.68.59.
