@@ -1,0 +1,117 @@
+# Gliff server v0.5.1 (fc8cb3bf7e940ac8820ca16efb3735c150283061)
+# cargo tree -p gliff-server --offline --locked -e normal --prefix none --format {p} | {l}
+# Normal dependencies of the Linux target, including source-declared license expressions.
+anstream v1.0.0 | MIT OR Apache-2.0
+anstyle v1.0.14 | MIT OR Apache-2.0
+anstyle-parse v1.0.0 | MIT OR Apache-2.0
+anstyle-query v1.1.5 | MIT OR Apache-2.0
+anyhow v1.0.104 | MIT OR Apache-2.0
+ash v0.38.0+1.3.281 | MIT OR Apache-2.0
+bitflags v2.13.2 | MIT OR Apache-2.0
+bytemuck v1.25.2 | Zlib OR Apache-2.0 OR MIT
+bytemuck_derive v1.12.1 (proc-macro) | Zlib OR Apache-2.0 OR MIT
+bytes v1.12.1 | MIT
+calloop v0.14.4 | MIT
+calloop-wayland-source v0.4.1 | MIT
+cfg-if v1.0.4 | MIT OR Apache-2.0
+clap v4.6.6 | MIT OR Apache-2.0
+clap_builder v4.6.6 | MIT OR Apache-2.0
+clap_derive v4.6.4 (proc-macro) | MIT OR Apache-2.0
+clap_lex v1.1.0 | MIT OR Apache-2.0
+colorchoice v1.0.5 | MIT OR Apache-2.0
+crossbeam-deque v0.8.8 | MIT OR Apache-2.0
+crossbeam-epoch v0.9.21 | MIT OR Apache-2.0
+crossbeam-utils v0.8.23 | MIT OR Apache-2.0
+dbus v0.9.12 | Apache-2.0/MIT
+dlib v0.5.3 | MIT
+downcast-rs v1.2.1 | MIT/Apache-2.0
+drm v0.12.0 | MIT
+drm-ffi v0.8.0 | MIT
+drm-fourcc v2.2.0 | MIT
+drm-sys v0.7.0 | MIT
+either v1.18.0 | MIT OR Apache-2.0
+errno v0.3.14 | MIT OR Apache-2.0
+gbm v0.15.0 | MIT
+gbm-sys v0.3.1 | MIT
+gliff-proto v0.5.1 (workspace) | MIT
+gliff-server v0.5.1 (workspace) | MIT
+gliff-sw v0.5.1 (workspace) | MIT
+gliff-transport v0.5.1 (workspace) | MIT
+gliff-va v0.5.1 (workspace) | MIT
+gliff-vk v0.5.1 (workspace) | MIT
+heck v0.5.0 | MIT OR Apache-2.0
+hypr-capture v0.5.1 (workspace) | MIT
+hypr-input v0.5.1 (workspace) | MIT
+hypr-ipc v0.5.1 (workspace) | MIT
+hypr-wl v0.5.1 (workspace) | MIT
+is_terminal_polyfill v1.70.2 | MIT OR Apache-2.0
+itoa v1.0.18 | MIT OR Apache-2.0
+lazy_static v1.5.0 | MIT OR Apache-2.0
+libc v0.2.189 | MIT OR Apache-2.0
+libdbus-sys v0.2.7 | Apache-2.0/MIT
+libloading v0.8.9 | ISC
+linux-raw-sys v0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+linux-raw-sys v0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+linux-raw-sys v0.6.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+log v0.4.34 | MIT OR Apache-2.0
+matchers v0.2.0 | MIT
+memchr v2.8.3 | Unlicense OR MIT
+memmap2 v0.9.11 | MIT OR Apache-2.0
+memoffset v0.9.1 | MIT
+minicbor v2.3.0 | BlueOak-1.0.0
+minicbor-derive v0.19.5 (proc-macro) | BlueOak-1.0.0
+mio v1.2.3 | MIT
+nix v0.30.1 | MIT
+nu-ansi-term v0.50.3 | MIT
+once_cell v1.21.4 | MIT OR Apache-2.0
+openh264 v0.9.8 | BSD-2-Clause
+openh264-sys2 v0.9.8 | BSD-2-Clause
+pin-project-lite v0.2.17 | Apache-2.0 OR MIT
+polling v3.11.0 | Apache-2.0 OR MIT
+proc-macro2 v1.0.107 | MIT OR Apache-2.0
+quick-xml v0.41.0 | MIT
+quote v1.0.47 | MIT OR Apache-2.0
+rayon v1.12.0 | MIT OR Apache-2.0
+rayon-core v1.13.0 | MIT OR Apache-2.0
+regex-automata v0.4.18 | MIT OR Apache-2.0
+regex-syntax v0.8.11 | MIT OR Apache-2.0
+rustix v0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rustix v1.1.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+safe_arch v1.2.0 | Zlib OR Apache-2.0 OR MIT
+scoped-tls v1.0.1 | MIT/Apache-2.0
+serde v1.0.229 | MIT OR Apache-2.0
+serde_core v1.0.229 | MIT OR Apache-2.0
+serde_derive v1.0.229 (proc-macro) | MIT OR Apache-2.0
+serde_json v1.0.151 | MIT OR Apache-2.0
+sharded-slab v0.1.7 | MIT
+signal-hook-registry v1.4.8 | MIT OR Apache-2.0
+slab v0.4.12 | MIT
+smallvec v1.16.1 | MIT OR Apache-2.0
+socket2 v0.6.5 | MIT OR Apache-2.0
+strsim v0.11.1 | MIT
+syn v2.0.119 | MIT OR Apache-2.0
+syn v3.0.5 | MIT OR Apache-2.0
+thiserror v2.0.20 | MIT OR Apache-2.0
+thiserror-impl v2.0.20 (proc-macro) | MIT OR Apache-2.0
+thread_local v1.1.10 | MIT OR Apache-2.0
+tokio v1.53.1 | MIT
+tokio-macros v2.7.2 (proc-macro) | MIT
+tracing v0.1.44 | MIT
+tracing-attributes v0.1.31 (proc-macro) | MIT
+tracing-core v0.1.36 | MIT
+tracing-log v0.2.0 | MIT
+tracing-subscriber v0.3.23 | MIT
+unicode-ident v1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0
+utf8parse v0.2.2 | Apache-2.0 OR MIT
+wayland-backend v0.3.17 | MIT
+wayland-client v0.31.15 | MIT
+wayland-protocols v0.32.13 | MIT
+wayland-protocols-misc v0.3.12 | MIT
+wayland-protocols-wlr v0.3.12 | MIT
+wayland-scanner v0.31.11 (proc-macro) | MIT
+wayland-server v0.31.14 | MIT
+wayland-sys v0.31.11 | MIT
+wide v1.7.1 | Zlib OR Apache-2.0 OR MIT
+xkbcommon v0.9.0 | MIT
+xkeysym v0.2.1 | MIT OR Apache-2.0 OR Zlib
+zmij v1.0.23 | MIT

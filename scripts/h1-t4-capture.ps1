@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Sample,
     [ValidateRange(5, 300)][int]$Seconds = 60,
     [ValidateRange(0, 30)][int]$Delay = 5,
-    [switch]$Elevated
+    [switch]$Elevated,
+    [switch]$FocusGame
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +27,44 @@ foreach ($path in @($csv, $gpuCsv, $captureLog, $captureErrors, $gpuErrors)) {
 $gpuTool = Get-Command nvidia-smi.exe -ErrorAction Stop
 $gpu = $null
 $capture = $null
+
+if ($FocusGame) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class T4CaptureFocus {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+}
+'@
+}
+
+function Restore-GameFocus {
+    $game = Get-Process -Id $GameProcessId
+    if ($game.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The game has no main window.' }
+    [uint32]$foregroundId = 0
+    $thread = [T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::GetForegroundWindow(), [ref]$foregroundId)
+    if ($foregroundId -ne $GameProcessId) {
+        $currentThread = [T4CaptureFocus]::GetCurrentThreadId()
+        $attached = [T4CaptureFocus]::AttachThreadInput($currentThread, $thread, $true)
+        try {
+            [T4CaptureFocus]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+            [T4CaptureFocus]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+            [void][T4CaptureFocus]::SetForegroundWindow($game.MainWindowHandle)
+        } finally {
+            if ($attached) { [void][T4CaptureFocus]::AttachThreadInput($currentThread, $thread, $false) }
+        }
+    }
+    [uint32]$verifiedId = 0
+    [void][T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::GetForegroundWindow(), [ref]$verifiedId)
+    if ($verifiedId -ne $GameProcessId) { throw 'The game could not regain foreground focus.' }
+    Write-Output "Game foreground verified at $([DateTimeOffset]::UtcNow.ToString('o'))"
+}
+
 try {
     $captureArguments = @(
         '--process_id', $GameProcessId, '--delay', $Delay, '--timed', $Seconds,
@@ -39,6 +78,7 @@ try {
     else {
         $capture = Start-Process -FilePath $exe -ArgumentList $captureArguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $captureLog -RedirectStandardError $captureErrors
     }
+    if ($FocusGame) { Restore-GameFocus }
     $gpu = Start-Process -FilePath $gpuTool.Source -ArgumentList @(
         '--query-gpu=timestamp,utilization.gpu,utilization.decoder,utilization.encoder,temperature.gpu,power.draw,clocks.gr,memory.used',
         '--format=csv,noheader,nounits', '-l', '1'
