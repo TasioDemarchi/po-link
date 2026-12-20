@@ -1,0 +1,187 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -146,7 +146,7 @@
+         })
+         .await?;
+     let ladder = Ladder::new(START_LEVEL);
+-    let start_fps = ladder.level().fps_cap.min(MAX_FPS);
++    let start_fps = ladder.level().fps_cap.min(experimental_max_fps());
+     let fps_cmd = start_fps;
+     let on_gpu = matches!(video, VideoTier::Gpu(_));
+     let started = match VideoStart::open(video, &cfg, &caps, &output, fps_cmd) {
+@@ -553,6 +553,31 @@
+ 
+ /// The session-wide fps ceiling; ladder levels cap below it.
+ const MAX_FPS: u32 = 60;
++
++fn experimental_max_fps() -> u32 {
++    if std::env::var("POLINK_T4_MAX_FPS").as_deref() == Ok("30") {
++        30
++    } else {
++        MAX_FPS
++    }
++}
++
++fn experimental_virtual_hz() -> u32 {
++    if std::env::var("POLINK_T4_VIRTUAL_HZ").as_deref() == Ok("120") {
++        120
++    } else {
++        60
++    }
++}
++
++/// Keep the scheduled phase through small delays, but restart after a stall.
++fn phase_deadline(previous: Instant, started: Instant, interval: Duration) -> Instant {
++    if started.saturating_duration_since(previous) >= interval / 2 {
++        started + interval
++    } else {
++        previous + interval
++    }
++}
+ /// Still-picture refinement: at most this many re-encodes of an unchanged
+ /// frame, at least this far apart.
+ const MAX_REFINES: u8 = 8;
+@@ -606,7 +631,7 @@
+                     pixels,
+                     dual,
+                     can_drop_aux,
+-                    MAX_FPS,
++                    experimental_max_fps(),
+                 ) {
+                     tracing::info!(
+                         level,
+@@ -747,10 +772,13 @@
+             return Ok(());
+         }
+         tracing::info!(width, height, scale, "resizing headless output");
+-        if let Err(e) = self
+-            .instance
+-            .set_monitor_mode(&self.output.name, width, height, 60, scale)
+-        {
++        if let Err(e) = self.instance.set_monitor_mode(
++            &self.output.name,
++            width,
++            height,
++            experimental_virtual_hz(),
++            scale,
++        ) {
+             tracing::warn!(error = %e, "could not resize the headless output");
+             return Ok(());
+         }
+@@ -778,7 +806,13 @@
+                 self.output.height = old_h;
+                 let s = self.output.scale;
+                 self.instance
+-                    .set_monitor_mode(&self.output.name, old_w, old_h, 60, s)
++                    .set_monitor_mode(
++                        &self.output.name,
++                        old_w,
++                        old_h,
++                        experimental_virtual_hz(),
++                        s,
++                    )
+                     .ok();
+                 self.wait_for_mode(old_w, old_h, s).await;
+                 self.inject(self.output.logical_extent());
+@@ -1050,7 +1084,7 @@
+ 
+     /// The ladder level's frame-rate ceiling, bounded by the session's.
+     fn fps_cap(&self) -> u32 {
+-        self.ladder.level().fps_cap.min(MAX_FPS)
++        self.ladder.level().fps_cap.min(experimental_max_fps())
+     }
+ 
+     /// A rung may only drop the auxiliary stream when the client can
+@@ -1074,9 +1108,9 @@
+     /// can sustain.
+     fn update_fps_cmd(&mut self) {
+         let sustainable = if self.encode_us > 0.0 {
+-            (1e6 / (self.encode_us * 1.1)).clamp(5.0, MAX_FPS as f64) as u32
++            (1e6 / (self.encode_us * 1.1)).clamp(5.0, experimental_max_fps() as f64) as u32
+         } else {
+-            MAX_FPS
++            experimental_max_fps()
+         };
+         self.fps_cmd = self.fps_cap().min(sustainable).max(1);
+     }
+@@ -1117,8 +1151,11 @@
+             return Ok(true);
+         }
+         let streams = if chroma == ChromaMode::Dual420 { 2 } else { 1 };
+-        self.ctl
+-            .reconfigure(want.0 as u64 * want.1 as u64, streams, MAX_FPS);
++        self.ctl.reconfigure(
++            want.0 as u64 * want.1 as u64,
++            streams,
++            experimental_max_fps(),
++        );
+         let settings = encoder_settings(
+             want.0,
+             want.1,
+@@ -1211,7 +1248,7 @@
+         self.ctl.reconfigure(
+             self.stream.0 as u64 * self.stream.1 as u64,
+             streams,
+-            MAX_FPS,
++            experimental_max_fps(),
+         );
+         self.settings = encoder_settings(
+             self.stream.0,
+@@ -1319,7 +1356,11 @@
+         // after an idle gap or a stall the cadence restarts one interval
+         // after this encode, so resuming never sends a burst.
+         let interval = self.frame_interval();
+-        self.next_send_at = (self.next_send_at + interval).max(t0 + interval);
++        self.next_send_at = if std::env::var("POLINK_T4_PHASE_PACING").as_deref() == Ok("1") {
++            phase_deadline(self.next_send_at, t0, interval)
++        } else {
++            (self.next_send_at + interval).max(t0 + interval)
++        };
+         self.blocked_noted = false;
+         self.frame_id += 1;
+         Ok(Some(total))
+@@ -1436,7 +1477,7 @@
+         let ctl = RateController::new(
+             stream.0 as u64 * stream.1 as u64,
+             streams,
+-            MAX_FPS,
++            experimental_max_fps(),
+             cfg.bitrate,
+         );
+         let settings = encoder_settings(
+@@ -1858,7 +1899,9 @@
+     })?;
+     let width = caps.max_width.clamp(320, 1920) & !1;
+     let height = caps.max_height.clamp(240, 1080) & !1;
+-    if let Err(e) = instance.set_monitor_mode(&output.name, width, height, 60, 1.0) {
++    if let Err(e) =
++        instance.set_monitor_mode(&output.name, width, height, experimental_virtual_hz(), 1.0)
++    {
+         tracing::warn!(error = %e, "could not set the headless output mode");
+     }
+     // Hyprland applies the mode asynchronously; stream whatever it settled
+@@ -2088,6 +2131,24 @@
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn phase_pacing_carries_small_delay_and_restarts_after_stall() {
++        let start = Instant::now();
++        let interval = Duration::from_millis(16);
++        assert_eq!(
++            phase_deadline(start, start + Duration::from_millis(1), interval),
++            start + interval
++        );
++        assert_eq!(
++            phase_deadline(start, start + Duration::from_millis(8), interval),
++            start + Duration::from_millis(24)
++        );
++        assert_eq!(
++            phase_deadline(start, start + Duration::from_millis(50), interval),
++            start + Duration::from_millis(66)
++        );
++    }
++
+     #[tokio::test]
+     async fn a_setup_failure_after_a_signal_reports_the_host_ending() {
+         for (signalled, code) in [(true, ERROR_ENDED_BY_HOST), (false, ERROR_SETUP)] {

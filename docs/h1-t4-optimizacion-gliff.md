@@ -278,3 +278,66 @@ Artefactos privados en %TEMP%/po-link-h1-t4-zero-copy-stable-20261220-132736 y /
 | ci-60-minimized | AAD79D3CE1603CF5D4409EBBFF2649B0BAB633D29586C3358456EE58D5E4931B |
 | ci-60-visible | 46866E4FA79A2AC9021E36E7A4F200F3B01CC8F7F5487801BA15AA7C8562D916 |
 | A3-baseline | 0EB41FC8C327E41F6DBFC8D6DC555146A337A08DF0330A3ED22BE1AD9AF9529C |
+
+## Pacing por fase y refresco de la salida virtual
+
+Base común de la prueba `38029604459eb11a18fa46d2ccc1af66b704b33a`. Windows RTX 5070 Ti con el mismo cliente CI D3D11 zero-copy, Omarchy Radeon 840M VA-API, Ethernet, perfil performance y resolución 3392×1384 Sharp colour (Dual420). Sin juego abierto.
+
+En el servidor v0.5.1, después de codificar se programa el próximo envío mediante `(next_send_at + interval).max(t0 + interval)`. En funcionamiento continuo, cualquier demora positiva de inicio del encode desplaza toda la cadencia. El [parche experimental de pacing](experiments/gliff-v0.5.1-t4-pacing.patch), aplicado sobre [el parche de instrumentación](experiments/gliff-v0.5.1-t4-latency-instrumentation.patch) y el de diagnóstico previo, preserva la fase anterior cuando el inicio de encode se retrasa menos de medio intervalo y reinicia desde el inicio real cuando hay un stall de medio intervalo o más. Evita acumular jitter pequeño sin recuperar todas las ranuras perdidas mediante una ráfaga. También permite experimentar con cap 30/60 y refresco temporal de la salida virtual 60/120 Hz. Las opciones POLINK_T4_PHASE_PACING=1, POLINK_T4_MAX_FPS=30 y POLINK_T4_VIRTUAL_HZ=120 son experimentales y se controlan solo desde los wrappers temporales. Se conserva piso de cuatro cuadros y el mismo control de bitrate, resolución y color.
+
+Compilación inicial para las siete variantes SHA-256 `1ee1a60c69f432d8da150ce83352aee09a4204b5046b29441c9f5a51bce20334`, parche original de ensayo `c68109bd0a4b43c1029fe201d183ab5a391a76bffe849b00ae1f74bc07a045e4` (con rustfmt 2024 en la primera copia experimental). Se consolidó el mismo cambio funcional con rustfmt de edición 2021, SHA-256 del parche versionable `c06b0e72ee858454a1ec9eaa0ed1d5db66cc11f043b479d60d55165fdd2a26f8` y del binario final de confirmación `379d96bcbc92a134a0789ce661b214bfa54ea55d0479675b8e5b1178567c9cc8`. Cargo offline release build y 49/49 tests del paquete gliff-server, incluido límite de retraso y recuperación de pacing. Se verificó aplicación del parche sobre la fuente instrumentada con git apply --check y rustfmt --edition 2021 --check. No se instalaron dependencias.
+
+### Comparación de variantes con debug
+
+Siete sesiones nuevas, control con pacing anterior pero mismo binario para aislar opciones, 36 muestras consecutivas de cliente y 25 pulsaciones por sesión sobre GTK4 animado. Cadencia de la etapa maximizada del contador acumulado del cliente, que mide con su reloj monotónico durante 51–53 s; se prefiere frente al cálculo a partir de snapshots periódicos asíncronos. Refresco virtual real confirmado por Hyprland a 60/120 Hz según variante. Grab por hover exclusivamente para las pruebas automatizadas de interacción.
+
+| Cap / refresco / cambio | FPS efectivos | p50 interacción | p95 interacción | Máximo |
+|---|---:|---:|---:|---:|
+| 60/60 control | 56,712 | 65,67 ms | 71,79 ms | 79,16 ms |
+| 60/60 fase | 59,978 | 52,53 ms | 55,02 ms | 69,44 ms |
+| 60/120 fase | 59,979 | 53,30 ms | 69,29 ms | 69,89 ms |
+| 60/120 fase + captura solapada | 59,988 | 51,13 ms | 68,22 ms | 68,87 ms |
+| 60/60 fase + captura solapada | 59,989 | 52,82 ms | 67,39 ms | 67,98 ms |
+| 30/60 fase | 30,000 | 82,88 ms | 100,92 ms | 102,45 ms |
+| 30/120 fase | 29,995 | 81,28 ms | 101,02 ms | 113,54 ms |
+
+25/25 entradas confirmadas en el journal para cada variante, 0/25 por debajo de 30 ms en cada una. Todas las 36/36 muestras por sesión mantuvieron cap y dimensiones esperadas, cero presentaciones 4:2:0, cero errores de decode y todos los cuadros decodificados presentados. La fase a 60/60, sin solapar captura, dio el mejor p95 y alcanza aproximadamente 60 FPS, con 20,0 % de reducción de mediana y 23,4 % de p95 frente al control. Subir refresco a 120 Hz redujo la espera de captura pero aumentó el costo de conversión y encode; no se adopta para la configuración preferida por ahora.
+
+| Medianas de etapas en Linux (proxy temporal) | Control 60/60 | Fase 60/60 | Fase 60/120 | Fase 30/60 |
+|---|---:|---:|---:|---:|
+| Recepción servidor → evento GTK | 1,13 ms | 0,38 ms | 0,94 ms | 0,56 ms |
+| Evento GTK → dibujo | 6,28 ms | 1,97 ms | 2,51 ms | 9,94 ms |
+| Dibujo → primera presentación posterior | 16,38 ms | 16,43 ms | 11,75 ms | 33,04 ms |
+| Dibujo → entrega de captura | 22,92 ms | 20,60 ms | 17,89 ms | 37,31 ms |
+| Entrega captura → cuadro en cola | 16,07 ms | 10,42 ms | 14,85 ms | 17,86 ms |
+| Encode p50/p95 de todos los cuadros | 8,14/11,25 ms | 8,07/9,61 ms | 9,87/12,13 ms | 17,80/18,20 ms |
+
+La asociación dibujo/captura es una aproximación temporal como en la sección precedente. La mediana de conversión GPU (split) fue 1,48 ms a 60/60 fase y 3,18 ms a 60/120 fase; la mediana de espera de paquetes VA-API fue 6,40 ms a 60/60 fase y 16,06 ms a 30/60 fase, aun con split 1,48 ms. La espera de captura/pacing y el mayor tiempo de finalización de VA-API limitan la latencia del modo 30 FPS. El perfil de energía de la GPU leído desde sysfs era auto; falta medir clocks y estados del motor de video bajo cada carga para explicar el incremento. No se alteraron parámetros de energía ni se probó Vulkan Video, descartado anteriormente por errores de GPU.
+
+### Confirmación con logging normal
+
+Se repitió la configuración preferida 60 Hz, fase activa y captura no solapada, con el parche final, logging info (sin trazas de debug) y dos series más largas. 66 muestras consecutivas de cliente y 25 pulsaciones confirmadas por GTK por modo.
+
+| Cap | FPS etapa maximizada | Duración medida | p50 | p95 | Máximo | Máx. intervalo entre cuadros |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 | 59,892 | 81,646 s | 51,12 ms | 62,76 ms | 63,89 ms | 50 ms |
+| 30 | 29,997 | 82,342 s | 83,94 ms | 101,37 ms | 117,51 ms | 37 ms |
+
+A cap 60, 5209/5209 cuadros presentados de la sesión completa, decode p50/p95 0,4/0,5 ms; a cap 30, 2639/2639, decode 0,4/0,4 ms. Las 66/66 muestras por modo confirmaron 3392×1384 con cap esperado, 19 ventanas de log por sesión sin imágenes 4:2:0 ni errores de decode. La cadencia está muy próxima a los objetivos (0,108 / 0,003 FPS de diferencia en la confirmación); no se acredita aún mínimo exacto sostenido de 30, ni latencia <30 ms. El resultado a 60 reduce mediana 22,2 % frente a 65,67 ms del control y 47,7 % frente a los 97,77 ms de v0.6.0 firmado con controlador anterior. Esta última comparación es histórica y no aísla un único cambio. Se debe repetir impacto de juego con el pacing final, porque aumenta el volumen de cuadros enviados respecto del benchmark de zero-copy anterior. La prueba física de latencia también permanece pendiente.
+
+Hashes CSV interacción: final-60 `03C09AC3BC282E55136168817C1F0ECC560D6B6AA347AB0D3E3B956AE592BEA0`, final-30 `840A6991B5EC71EBB48580F477060236647C8C6439CADF9B75343D222A553D45`. Registros privados en %TEMP%/po-link-h1-t4-pacing-20261220-134403 y /tmp/po-link-h1-t4-pacing-PnAl2X. Nueve cierres complete=true, end=bye, ssh_exit=0, cinco hashes y workspaces de Omarchy, panel físico y DPMS recuperados, sin servidor activo ni errores Hyprland. El binario base experimental original conservó SHA-256 b07d83959cefd62ebff6b630facd60348797fb73f5c717780d6243d88df615dd, fuente aislada original verificada por hash. El binario de sistema y el cliente Windows permanecen intactos.
+
+## Viabilidad de una latencia menor a 30 ms con las cadencias V1
+
+Se reanalizaron las trazas de las variantes fase 60/60 y 30/60, sin nuevas sesiones ni cambios de sistema, correlacionando las 25 recepciones de tecla del servidor con el siguiente evento/dibujo GTK y la primera captura cuyo timestamp de presentación es posterior a ese dibujo. Se calcula el tiempo desde recepción hasta entrega de captura y hasta puesta en cola del cuadro asociado con el mismo reloj del host. La captura es un proxy temporal, no confirma que ya contenga el marcador nuevo. No se suma el tiempo de los relojes Windows y Linux ni se restan estimaciones de GetPixel.
+
+| Cadencia | Etapa (proxy) | Mínimo | Mediana | P95 | Máximo | <30 ms |
+|---|---|---:|---:|---:|---:|---:|
+| 60 | Recepción → entrega captura | 21,55 ms | 22,98 ms | 36,06 ms | 36,18 ms | 21/25 |
+| 60 | Recepción → cola cuadro | 30,38 ms | 33,02 ms | 47,01 ms | 48,14 ms | 0/25 |
+| 30 | Recepción → entrega captura | 33,73 ms | 47,81 ms | 48,57 ms | 48,81 ms | 0/25 |
+| 30 | Recepción → cola cuadro | 51,40 ms | 65,77 ms | 66,48 ms | 66,80 ms | 0/25 |
+
+El cuadro se genera cada 33,33 ms a 30 FPS y cada 16,67 ms a 60 FPS. Una entrada asíncrona puede esperar casi un intervalo completo hasta una oportunidad periódica de cuadro; suponiendo fase uniforme, la espera media ideal es 16,67/8,33 ms. Por ello exigir <30 ms para todas las entradas en el modo de 30 FPS y con cadencia estrictamente periódica no es compatible con esa espera aun antes de encode/transporte/presentación. Una mediana menor a 30 ms no es imposible por definición, pero requeriría una ruta mucho más corta y una espera de captura/encode/presentación significativamente menor que la observada. A 60 FPS tampoco hay imposibilidad por la cadencia, aunque la ruta actual del host ya consume el presupuesto de 30 ms antes de enviar el cuadro en las 25 muestras proxy. La confirmación software con logging normal dio 51,12 ms y 83,94 ms de mediana, respectivamente para 60 y 30 FPS, con p95 62,76/101,37 ms.
+
+La evidencia demuestra la limitación de la implementación y el hardware probados, no un límite universal de Gliff ni de 4:4:4. Lograr una mejora adicional exigiría modificar la coordinación de captura, manejo de entradas y encode y comprobar el compositor/presentación, potencialmente con una ruta de presentación o refresco diferente. La prueba de 120 Hz ya mostró que aumentar refresco solo no elimina el problema. Para trabajo y desarrollo, evaluar la viabilidad con objetivos de mediana por modo coherentes con los valores observados; mantener <30 ms como objetivo de optimización posterior si el usuario lo autoriza. El gaming inverso de V1.1/V2 requiere su propia validación, hardware y criterios. No se presume latencia física medida ni se modifica SPEC sin decisión del usuario.
