@@ -109,6 +109,75 @@ Los tres arranques cumplen el objetivo de conexión vinculada en este entorno. C
 
 Gliff se mantiene como candidato de H1. El impacto en Enshrouded de 1,11 % con la sesión visible cumple el umbral en la carga probada, y la conexión vinculada y el cambio real de modo están demostrados. El objetivo de 60 FPS no se alcanzó en movimiento continuo, especialmente al maximizar. La latencia total física de interacción requiere medición adecuada de extremo a extremo; los valores ICMP, decode y resize son insuficientes para aceptar los 30 ms. Falta acotar el tiempo completo desde el gesto hasta la imagen y comprobar los objetivos sobre Ethernet en ambos equipos. Las obligaciones de distribución H.264 siguen abiertas. T4 permanece en progreso, H1 pendiente de completar su aceptación y revisión independiente. Se requiere replantear la prueba de rendimiento y latencia con el usuario antes de decidir la adopción definitiva. Los objetivos SPEC se conservan.
 
-### Próxima investigación de FPS (pendiente)
+## Investigación de la caída de FPS al maximizar
 
-Mantener la notebook conectada a corriente, performance, una misma animación y el juego cerrado. Repetir 60 s por tamaño (1584×928, 2984×1028, tamaños intermedios y 3392×1384), en orden ascendente y descendente. Comparar el tamaño maximizado con un tamaño equivalente en ventana para distinguir resolución de presentación. Registrar por segundo el cap, FPS capturadas/decodificadas/presentadas cuando estén disponibles, bitrate, tiempos de codificación/decodificación, carga y temperatura de CPU/GPU en ambos equipos, y RTT/pérdida. Correlacionar el instante del descenso de FPS con los logs de Gliff y su mecanismo de adaptación. Repetir a igual resolución con Single420 frente a Dual420 como prueba diagnóstica, conservando Sharp colour como configuración de referencia. Con esos resultados evaluar por separado límites de captura/codificación, transporte Wi-Fi y decodificación/presentación. La comparación sobre Ethernet queda pendiente hasta que esté disponible. No cambiar objetivos ni configuración persistente por estos ensayos.
+Base Git de este ensayo `fcc5c70acce848f11d2b6fdad633e686d44dce2d`, ambos repositorios limpios. Mismas versiones de Gliff, perfil Sharp colour 4:4:4 durante todas las pruebas, notebook conectada a corriente y performance, juego cerrado, misma animación GTK4. Se excluye la reducción de resolución o de muestreo de color como solución por decisión explícita del usuario. Se inició con Ethernet en Windows y Wi-Fi en Omarchy (5 GHz, 160 MHz, intensidad aproximada −51 dBm), y se mantuvo dicha ruta durante todo el barrido.
+
+### Barrido de resoluciones en Wi-Fi
+
+Se midieron etapas consecutivas de 40–60 s en la conexión existente, descartando los ocho primeros segundos de cada etapa para calcular FPS medios por incremento de los contadores. Se conservaron los cambios de cap registrados en el cliente. Las ventanas exterior y útil difieren por los bordes; el modo final se verificó en los logs y las estadísticas.
+
+| Modo | Resolución real | FPS decodificadas/presentadas | Cap (FPS) | Bitrate medio | Decode medio | RTT ICMP medio |
+|---|---|---:|---|---:|---:|---:|
+| Ventana pequeña | 1584×928 | 58,09 | 60 | 15,43 Mbps | 2,39 ms | 1,56 ms |
+| Ultrawide | 2984×1028 | 55,79 | 60 | 16,15 Mbps | 5,34 ms | 1,70 ms |
+| Ventana grande | 3184×1228 | 48,13 | 60→30 | 19,72 Mbps | 6,21 ms | 10,32 ms |
+| Ventana equivalente a maximizada | 3392×1384 | 48,90 | 60 | 35,57 Mbps | 7,93 ms | 1,93 ms |
+| Maximizada | 3392×1384 | 29,15 | 60/30 | 9,73 Mbps | 7,64 ms | 1,58 ms |
+| Ventana grande (retorno) | 3184×1228 | 29,09 | 60/30 | 10,92 Mbps | 6,06 ms | 1,65 ms |
+| Ultrawide (retorno) | 2984×1028 | 54,92 | 60 | 29,07 Mbps | 5,05 ms | 1,54 ms |
+
+Se repitió con un lanzador temporal del servidor y `RUST_LOG=info,gliff_server=debug`, sin alterar el binario ni sus parámetros de video. En las dos sesiones, los logs de cliente confirmaron Dual420 en todas las configuraciones y cero imágenes presentadas en 4:2:0, sin errores de decodificación. Durante la segunda sesión se observó la misma caída en ventana normal y maximizada. La animación del compositor reportó 60 dibujos/s. Los tiempos de codificación y escritura son las medianas y percentiles p95 de las trazas del servidor con carga de registro adicional; el uso Windows se midió mediante `nvidia-smi`.
+
+| Modo | FPS | Cap | Bitrate | Encode p50/p95 | Decode medio | Escritura p50/p95 | GPU / decoder Windows medio |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 2984×1028 | 46,48 | 60/30 | 12,62 Mbps | 11,63 / 13,64 ms | 4,46 ms | 0,10 / 0,26 ms | 4,89 / 5,07 % |
+| 3392×1384 maximizada | 28,92 | 30 | 9,00 Mbps | 17,65 / 20,74 ms | 7,82 ms | 0,14 / 0,24 ms | 3,42 / 4,08 % |
+| 3392×1384 en ventana | 28,95 | 30 | 9,15 Mbps | 17,62 / 20,68 ms | 7,81 ms | 0,14 / 0,24 ms | 4,76 / 4,03 % |
+
+En la etapa maximizada con trazas, la GPU de Omarchy tuvo mediana de uso 44 %, p95 45 %, motor multimedia VCN mediana 48 %, p95 48 %, temperatura máxima 57 °C. RTT TCP mediana 1,83 ms, p95 4,40 ms y máximo 5,09 ms en esa etapa. El flujo SSH más voluminoso registró 3024 bytes retransmitidos sobre 66667124 bytes enviados (0,0045 %); el RTT ICMP medio fue 1,82 ms. En etapas grandes anteriores aparecieron picos TCP de hasta 119,45 ms. La carga media y los contadores de retransmisión no muestran saturación sostenida de ninguno de los equipos ni de la red durante el estado reducido, aunque no descartan ráfagas de congestión o esperas internas del hardware antes del descenso.
+
+### Causa inmediata y límite de procesamiento
+
+El [código de control de tasa de Gliff 0.5.1](https://raw.githubusercontent.com/omacom/gliff/v0.5.1/crates/gliff-server/src/rate.rs) elige el nivel según el caudal estimado de entrega, el número de píxeles, las dos corrientes de color y los FPS. Con el piso de 0,03 bits/píxel por corriente, margen de 0,85 y factor de bajada de 0,9, el umbral de caída de 60 FPS es 17,89 Mbps de caudal estimado a 3392×1384; la recuperación nominal a 60 requiere 24,85 Mbps por el margen adicional de 1,25. A 2984×1028 esos umbrales son 11,69 y 16,24 Mbps. El 20 de diciembre a las 12:28:30 UTC, Gliff configuró 3392×1384 a 60 FPS. Un ajuste `reason=Rate` redujo el objetivo a 18,10 Mbps, y a las 12:28:31 UTC el servidor registró `level=1 fps_cap=30 rate_mbit=16.65 delivered_fps=52.0`. El cliente confirmó el nuevo cap a esa misma resolución y Dual420. A 2984×1028 también se observó una bajada a 30 con estimación 7,46 Mbps y recuperación con 16,49 Mbps. Estos registros identifican al controlador adaptativo como causa inmediata del salto discreto. Su estimador mide acknowledgements de cuadros, por lo que la estimación depende de la cadena de procesamiento y transporte; el caudal efectivo Wi-Fi no se deduce directamente de ese contador. El algoritmo además incorpora histéresis, lo que explica que 3184×1228 rindiera distinto al volver desde la resolución máxima.
+
+El [código de sesión de esa versión](https://raw.githubusercontent.com/omacom/gliff/v0.5.1/crates/gliff-server/src/session.rs) limita la cadencia según el tiempo suavizado de codificación con 10 % de margen. Los 17,65 ms medianos medidos al maximizar superan los 16,67 ms de un frame de 60 FPS. Aun con un cap de 60, estos tiempos implican un límite adicional de procesamiento, aproximadamente 51 FPS con ese tiempo representativo y margen, compatible con los 48,90 FPS medidos mientras el cap era 60. La telemetría de Windows y el decode medio de 7,8 ms apuntan a que el cliente dispone de margen. El medidor de RTT de cuadros del servidor incluye tiempo desde el comienzo de la codificación, a diferencia del RTT TCP/ICMP. No se ha demostrado que una modificación del estimador resuelva la caída sin afectar la latencia o la calidad.
+
+Tras cerrar ambas sesiones se ejecutó `gliff-probe roundtrip --width W --height H --frames 120 --video gpu` en Linux, sin transporte de video, en modo Dual420. Los tres ensayos decodificaron 120/120 frames, PSNR RGB mínimo de 53,1–54,7 dB. Los FPS de este probe incluyen generación sintética, encode y decode en la misma GPU y comparación; solo se comparan los tiempos individuales de codificación con el presupuesto de frame.
+
+| Resolución | Encode p50/p95 | Decode p50/p95 | FPS del roundtrip local |
+|---|---:|---:|---:|
+| 1584×928 | 4,92 / 5,50 ms | 2,63 / 4,59 ms | 49,8 |
+| 2984×1028 | 8,86 / 11,97 ms | 4,41 / 11,03 ms | 25,3 |
+| 3392×1384 | 13,29 / 16,87 ms | 8,26 / 15,11 ms | 16,5 |
+
+El coste de codificación crece con la resolución incluso sin transmisión por red, y la ruta real presenta tiempos todavía mayores. Conservar 4:4:4 y analizar la ruta de captura/encoder y el estimador adaptativo tiene prioridad. Comparar las mismas condiciones sobre Ethernet permite medir cuánto de la caída corresponde a la red; aún no se puede atribuir toda la caída al Wi-Fi. La primera sesión y la sesión con trazas terminaron con `complete=true`, `end=bye`, `ssh_exit=0`. Se restauraron el panel físico, su DPMS inicial, los workspaces y cinco hashes de configuración/estado de Omarchy; se verificó que no quedó Gliff activo. Logs originales privados en `%TEMP%/po-link-h1-t4-fps` (Windows) y `/tmp/po-link-h1-t4-fps-lqGKQd` (Omarchy).
+
+### Comparación Ethernet
+
+El usuario conectó Omarchy por cable después de finalizar la serie mixta. La interfaz `enp195s0` negoció 1000 Mbit/s y recibió `192.168.68.59`; `192.168.68.58` continúa correspondiendo a Wi-Fi. Codex Omarchy agregó escucha SSH y excepción UFW por Ethernet manteniendo la restricción de origen `192.168.68.54`. Desde Windows se verificó la misma huella Ed25519 comunicada por el usuario en ambas direcciones y el rechazo sin clave. El stream Gliff utilizó `192.168.68.59:22` como extremo remoto TCP, con retorno al cliente por `enp195s0`; se registró carrier activo en todas las muestras. El procedimiento SSH está en [entorno-desarrollo.md](entorno-desarrollo.md) y [ssh-desarrollo.md](ssh-desarrollo.md).
+
+Se mantuvieron las versiones, la animación sintética, corriente/performance, juego cerrado, Sharp colour y resoluciones reales de los ensayos anteriores. La primera conexión utilizó trazas del servidor como en la segunda serie Wi-Fi y etapas de 35, 70, 45 y 70 s, con ocho segundos iniciales descartados. Se realizó una segunda conexión independiente con el ejecutable habitual, sin activar trazas del servidor, y 70 s en modo maximizado. El cliente confirmó Dual420 en todas las configuraciones, cero imágenes 4:2:0 y cero errores de decode en ambas sesiones.
+
+| Modo Ethernet | FPS decodificadas / presentadas | Cap | Bitrate medio | Decode medio | RTT ICMP medio |
+|---|---:|---|---:|---:|---:|
+| 2984×1028 | 48,17 / 48,17 | 60/30 | 13,31 Mbps | 4,54 ms | 0,07 ms |
+| 3392×1384 maximizada | 23,42 / 23,40 | 30/60 | 6,24 Mbps | 7,83 ms | 0,08 ms |
+| 3392×1384 en ventana | 20,09 / 20,09 | 60 | 7,01 Mbps | 6,64 ms | 0,19 ms |
+| 3392×1384 maximizada (repetición) | 31,49 / 31,49 | 60 | 12,51 Mbps | 7,62 ms | 0,11 ms |
+| 3392×1384 maximizada (sin trazas) | 30,08 / 30,08 | 60/30 | 9,78 Mbps | 5,57 ms | 0,00 ms |
+
+El ping de Windows tiene resolución de milisegundos enteros, por lo que 0,00 ms de promedio representa respuestas de menos de 1 ms. Las cinco etapas tuvieron cero pérdidas ICMP. Tras cerrar la sesión con trazas, tres transferencias SSH independientes de 64 MiB desde `/dev/zero`, con compresión desactivada, recibiendo y contando todos los bytes en memoria sin guardarlos, dieron 731,14, 768,81 y 763,82 Mbps efectivos (incluye el arranque/autenticación SSH). Esta medición sintética y breve verifica capacidad de transferencia cifrada muy por encima de los bitrates del stream, sin medir la entrega interactiva de cada frame.
+
+| Modo Ethernet, trazas | Encode p50/p95 | Escritura p50/p95 | GPU/decoder Windows medio | RTT TCP p50/p95 | Retransmisiones (bytes/enviados) |
+|---|---:|---:|---:|---:|---:|
+| 2984×1028 | 8,17 / 12,24 ms | 0,13 / 0,30 ms | 5,48 / 4,74 % | 0,42 / 0,53 ms | 6200 / 41629260 |
+| 3392×1384 maximizada | 17,60 / 21,04 ms | 0,14 / 0,26 ms | 2,63 / 3,11 % | 0,48 / 5,76 ms | 584 / 48091832 |
+| 3392×1384 en ventana | 17,53 / 17,86 ms | 0,18 / 0,29 ms | 3,57 / 2,92 % | 0,48 / 5,19 ms | 1508 / 33307496 |
+| 3392×1384 maximizada (repetición) | 17,53 / 17,80 ms | 0,18 / 0,29 ms | 3,21 / 4,52 % | 0,44 / 0,83 ms | 5652 / 93936960 |
+
+Durante la repetición maximizada, Omarchy registró GPU p50/p95 40/43 %, VCN 50/54 % y temperatura máxima de 54 °C. Las dos pruebas de Ethernet con 3392×1384 maximizado conservaron tiempos de codificación p50 de unos 17,5 ms similares al Wi-Fi. El servidor registró una bajada a 30 FPS incluso a 2984×1028, con tasa estimada de 11,57 Mbps y 57,0 FPS entregadas, y una recuperación a 60 cerca del final de la primera etapa maximizada, con tasa estimada de 29,96 Mbps y 10,5 FPS entregadas. Con cap 60, la repetición solo presentó 31,49 FPS, por lo que además del nivel discreto existe una limitación de cadencia efectiva que requiere instrumentar captura, pacing y ACK por separado. En la conexión normal, diez segundos después de solicitar 3392×1384, el cap descendió de 60 a 30 y se obtuvieron 30,08 FPS. Esto reproduce el problema sin el coste del registro detallado.
+
+**Conclusión:** el cable reduce sensiblemente el RTT y ofrece margen de caudal, pero la caída de FPS persiste. La evidencia descarta la falta de ancho de banda sostenido de la red como explicación exclusiva. La codificación 4:4:4 en el host consume más del presupuesto temporal de 60 FPS a la resolución máxima, y el control de tasa basado en confirmaciones de frames introduce limitaciones adicionales. Para la siguiente investigación conviene instrumentar tiempos de captura, split, encode, entrega y ACK, y evaluar optimizaciones del pipeline y de la estimación de tasa en una versión de prueba de Gliff, con 4:4:4 y resolución nativa obligatorios. Todavía no se ha demostrado la viabilidad de 60 FPS ni adoptado cambios de motor.
+
+Ambas sesiones finalizaron con `complete=true`, `end=bye`, `ssh_exit=0`; tras cada sesión se verificó el estado original de panel, DPMS, workspaces, cinco hashes de configuración/estado, ausencia del servidor Gliff y performance conservado. Evidencia privada en `%TEMP%/po-link-h1-t4-ethernet` y `/tmp/po-link-h1-t4-ethernet-rWDuzT`. El repositorio Windows conserva los resultados y la documentación SSH recibida de Omarchy; el repositorio Omarchy mantenía su edición local de `docs/ssh-desarrollo.md` en la misma base Git. T4 continúa en progreso y la revisión independiente H1 sigue pendiente.

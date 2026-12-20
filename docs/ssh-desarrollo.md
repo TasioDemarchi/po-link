@@ -7,10 +7,11 @@ Fecha de configuración: 2026-12-20. Omarchy 4.6.1, OpenSSH 10.6p2-1, UFW 0.36.2
 | Dato | Valor |
 |---|---|
 | Notebook Omarchy (Wi-Fi) | `192.168.68.58`, interfaz `wlp194s0` |
+| Notebook Omarchy (Ethernet) | `192.168.68.59`, interfaz `enp195s0` |
 | PC Windows (Ethernet) | `192.168.68.54` |
 | Usuario | `tachi` |
 | Puerto | `22/tcp` |
-| Destino | `tachi@192.168.68.58` |
+| Destinos | `tachi@192.168.68.58` (Wi-Fi), `tachi@192.168.68.59` (Ethernet) |
 | Huella de host Ed25519 | `SHA256:Abq7NKHUjqOcCU9XVMjxK7OSoYS57GgnEmHG3FuOfco` |
 | Huella de clave pública del cliente Windows | `SHA256:GTpsxl6MsamQ5mPWn4CgY19EiK7oUB4b0tkj4ZKDzlg` |
 
@@ -18,23 +19,25 @@ Las direcciones cuentan con reservas DHCP en el Deco. La identidad Ed25519 del s
 
 ```powershell
 ssh -o IdentitiesOnly=yes -i <ruta-a-la-clave-privada> tachi@192.168.68.58
+ssh -o IdentitiesOnly=yes -i <ruta-a-la-clave-privada> tachi@192.168.68.59
 ```
 
 ## Configuración aplicada
 
-- `/etc/ssh/sshd_config.d/00-po-link-windows.conf` configura OpenSSH para escuchar exclusivamente en `192.168.68.58:22` por IPv4 y aceptar solamente `tachi` desde `192.168.68.54`. Requiere clave pública, deshabilita contraseña, autenticación interactiva, root y reenvío de conexiones. Se usa únicamente el host key Ed25519 existente.
+- `/etc/ssh/sshd_config.d/00-po-link-windows.conf` configura OpenSSH para escuchar exclusivamente en `192.168.68.58:22` y `192.168.68.59:22` por IPv4 y aceptar solamente `tachi` desde `192.168.68.54`. Requiere clave pública, deshabilita contraseña, autenticación interactiva, root y reenvío de conexiones. Se usa únicamente el host key Ed25519 existente.
 - `/etc/ssh/po-link-windows.authorized_keys` contiene exclusivamente la clave de Windows autorizada durante T3, restringida por IP (`from="192.168.68.54"`) y con `restrict,pty`. El archivo y la configuración pertenecen a root. Se deshabilita `AuthorizedKeysCommand` para impedir que una clave adicional registrada en systemd-userdb conceda acceso.
 - `/etc/systemd/system/sshd.service.d/po-link-network.conf` configura la dependencia de UFW, el orden respecto a NetworkManager y un intervalo de reintento de cinco segundos. Como la dirección reservada puede llegar después de iniciar `sshd`, el `Restart=always` de la unidad de distribución permite recuperarse cuando Wi-Fi esté disponible.
 - `sshd.service` permanece habilitado para el arranque. Se detuvo y eliminó la unidad transitoria `po-link-t3-ssh.service`, incluida su regla de firewall temporal.
 - UFW permanece activo, habilitado y con política entrante por defecto de denegación. Se agregaron las reglas persistentes IPv4 en este orden y la denegación IPv6 del puerto 22. Las demás reglas existentes se conservaron.
 
 ```text
+ALLOW IN  192.168.68.54 -> 192.168.68.59:22/tcp on enp195s0  # po-link-windows-ssh-ethernet
 ALLOW IN  192.168.68.54 -> 192.168.68.58:22/tcp on wlp194s0  # po-link-windows-ssh
 DENY IN   Anywhere -> 22/tcp                             # po-link-deny-other-ssh
 DENY IN   Anywhere (v6) -> 22/tcp                         # po-link-deny-other-ssh
 ```
 
-El servicio escucha en la dirección LAN reservada y el firewall únicamente permite la IP Windows. No se modificó el router ni se abrió un puerto WAN. No se inspeccionó la configuración del router desde Omarchy.
+El servicio escucha en las dos direcciones LAN y el firewall únicamente permite la IP Windows en las interfaces correspondientes. No se modificó el router ni se abrió un puerto WAN. No se inspeccionó la configuración del router desde Omarchy.
 
 Referencias: [sshd_config(5)](https://man.openbsd.org/sshd_config.5), [UFW](https://manpages.ubuntu.com/manpages/resolute/man8/ufw.8.html).
 
@@ -59,6 +62,12 @@ La conexión devolvió `omarchy-dev`, `tachi` y código 0, con la dirección ori
 
 Tras reiniciar Omarchy a las 02:14:02 (-03), Windows volvió a autenticarse con la misma clave e identidad. La unidad `sshd.service` estaba habilitada, no transitoria, activa desde las 02:15:39 y con `RuntimeMaxUSec=infinity`. La escucha en TCP/22 permanecía en `192.168.68.58`. El intento desde Windows con `PubkeyAuthentication=no` y preferencia por contraseña/interactiva devolvió `Permission denied (publickey)` y código 255. La restricción del firewall está verificada en la configuración local de Omarchy; no se realizó un intento desde un tercer equipo. Los datos del entorno de desarrollo están en [entorno-desarrollo.md](entorno-desarrollo.md).
 
+## Ampliación a Ethernet (2026-12-20)
+
+Con Wi-Fi y Ethernet activas simultáneamente, se agregó `ListenAddress 192.168.68.59` y la excepción UFW de `enp195s0` exclusivamente para `192.168.68.54`. Se validó `sshd -t` antes y después de recargar el servicio. La comparación de `sshd -T` confirmó que las dos direcciones de escucha fueron el único cambio efectivo en OpenSSH. El hash del archivo de clave autorizada y el de la clave pública del host coincidieron con la línea base. `ss -lnt 'sport = :22'` mostró ambas direcciones, `ssh-keyscan` presentó la misma huella Ed25519 en las dos y `iptables -S ufw-user-input` confirmó las dos excepciones por IP/interfaz antes de la denegación general. `sshd.service` sigue activo y habilitado. Si una interfaz adquiere su dirección después de arrancar el daemon, comprobar la escucha y recargarlo con `sudo systemctl reload sshd.service` cuando la dirección esté disponible.
+
+Validación posterior desde Windows: el usuario proporcionó la huella Ed25519 para ambas conexiones y se verificó por SSH estricto que era la misma identidad fijada previamente. Se comprobó la conexión efectiva con clave a `192.168.68.58` y a `192.168.68.59`, ambas con origen `192.168.68.54`, usuario `tachi`, host `omarchy-dev`, código 0. En ambas IP el intento con `PubkeyAuthentication=no` y preferencia de contraseña/interacción resultó `Permission denied (publickey)`, código 255. `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` devolvió `SHA256:Abq7NKHUjqOcCU9XVMjxK7OSoYS57GgnEmHG3FuOfco`. El comando con alias y `HostName`/`HostKeyAlias` para acceder por Ethernet quedó documentado en [entorno-desarrollo.md](entorno-desarrollo.md).
+
 ## Revocación del acceso
 
 Ejecutar localmente en Omarchy. Vaciar el archivo de claves autorizado impide nuevos accesos con esa clave. Detener y deshabilitar el servicio, y quitar la excepción UFW de Windows:
@@ -67,6 +76,7 @@ Ejecutar localmente en Omarchy. Vaciar el archivo de claves autorizado impide nu
 sudo truncate -s 0 /etc/ssh/po-link-windows.authorized_keys
 sudo systemctl disable --now sshd.service
 sudo ufw delete allow in on wlp194s0 from 192.168.68.54 to 192.168.68.58 port 22 proto tcp
+sudo ufw delete allow in on enp195s0 from 192.168.68.54 to 192.168.68.59 port 22 proto tcp
 ```
 
 Si existe una sesión SSH ya autenticada, listar `loginctl list-sessions` y verificar cada sesión candidata con `loginctl show-session ID -p Name -p Remote -p RemoteHost`. Terminar únicamente la sesión remota de `tachi` desde `192.168.68.54` con `sudo loginctl terminate-session ID`. Verificar que no quedan conexiones activas a SSH con `ss -tn state established 'sport = :22'`.
@@ -80,4 +90,4 @@ sudo ufw status numbered
 ss -lnt 'sport = :22'
 ```
 
-Se espera servicio inactivo y deshabilitado, ausencia de la excepción Windows y ninguna escucha en el puerto 22. Se conserva la denegación UFW del puerto 22, la configuración restrictiva y la identidad Ed25519 para una futura autorización explícita.
+Se espera servicio inactivo y deshabilitado, ausencia de las excepciones Windows y ninguna escucha en el puerto 22. Se conserva la denegación UFW del puerto 22, la configuración restrictiva y la identidad Ed25519 para una futura autorización explícita.
