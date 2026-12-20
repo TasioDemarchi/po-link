@@ -1,6 +1,6 @@
 # H2/T8 — Conexión y reconexión autorizadas
 
-Fecha: 2026-12-20. Base inicial de T8 en ambos equipos: `8ee5b732ae00709eab747ec15b6ce003768ad161`. H1 aprobado; T5–T7 completadas. Estado T8: completada con excepción autorizada del ensayo físico sin WAN, diferido a T20. H2 pendiente de revisión independiente. El objetivo es el control seguro V1 de T7.
+Fecha: 2026-12-20. Base inicial de T8 en ambos equipos: `8ee5b732ae00709eab747ec15b6ce003768ad161`. H1 aprobado; T5–T7 completadas. Estado T8: completada con excepción autorizada del ensayo físico sin WAN, diferido a T20. H2 aprobado en segunda revisión independiente ([informe final](h2-review-final.md)). El objetivo es el control seguro V1 de T7.
 
 ## Comportamiento Windows
 
@@ -132,3 +132,7 @@ Comprobador reproducible desde `tests/integration/t7-windows`, con el SDK autori
 Se verificó host sin vínculo, eliminación de DPAPI, tarea programada temporal Windows y copia temporal, detención del host y retiro de runtime/estado cifrado aislados. Sin escuchas 48126/48127; clon Windows limpio en el SHA base de correcciones. El archivo de sincronización vacío del cliente puede quedar en su perfil por diseño. La excepción física sin WAN sigue autorizada y diferida a T20.
 
 H2 pendiente de nueva revisión independiente enfocada en P1/P2 y regresiones sobre el working tree de correcciones. H3 permanece pendiente.
+
+### Cierre de revisión
+
+Segunda revisión independiente APPROVED del 2026-12-20, objetivo exacto `d693793ed08cad04bca473453c7900e37b373e5d`. El [informe final](h2-review-final.md) confirma P1 y P2 resueltos, sin nuevos hallazgos relevantes y con la excepción sin WAN diferida a T20. H2 completado; H3/T9 queda pendiente de autorización e inicio.

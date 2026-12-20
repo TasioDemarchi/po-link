@@ -74,7 +74,7 @@ Seguimiento de hallazgos aceptados (correcciones sujetas a autorización de impl
 H2 queda habilitado para iniciar según el orden del plan, pendiente de autorización de inicio y registro de base Git. Las tareas de comprobación integradas descritas en la decisión H1 permanecen vigentes.
 
 ## H2 — Conexión y vinculación segura
-Estado: Pendiente de revisión. Base Git: `273b56f1afefb66f417874359b6724fea6d3e45b`. Dependencia: H1 completado. Inicio: 2026-12-20.
+Estado: Completado. Base Git: `273b56f1afefb66f417874359b6724fea6d3e45b`. Dependencia: H1 completado. Inicio: 2026-12-20. Revisión final: APPROVED, objetivo `d693793ed08cad04bca473453c7900e37b373e5d` ([informe](docs/h2-review-final.md)).
 Resultado: conexión local autorizada y reproducible.
 
 | Tarea | Entorno | Dependencia | Aceptación y validación | Estado |
@@ -99,9 +99,15 @@ Correcciones por revisión H2 (2026-12-20, base de correcciones `b3ecd31955a257f
 
 Aceptación hito: conexión segura sin Internet, sin exposición WAN, revocación efectiva. Verificación: pruebas negativas y flujo completo en ambos equipos. Revisión independiente: Sí. Motivo: acceso remoto sensible; focos: autenticación, cifrado de todos los canales, privilegios, almacenamiento de secretos, bloqueo de sesión y superficie de red.
 
+Cierre H2 (2026-12-20): la segunda revisión independiente aprobó el hito, confirmó resueltos P1 y P2 del informe inicial y no encontró nuevos hallazgos relevantes. La prueba física sin WAN conserva la excepción autorizada y se debe ejecutar en T20. H3 puede iniciarse con autorización del usuario.
+
 ## H3 — Escritorio remoto interactivo
 Estado: Pendiente. Base Git: por registrar. Dependencia: H2 completado.
 Resultado: trabajar en Omarchy desde una ventana Windows.
+
+Preparación T9: partir de la decisión final y evidencia de [H1/T4](docs/h1-t4-medicion-decision.md#decisión-final-de-viabilidad-h1), las [optimizaciones Gliff](docs/h1-t4-optimizacion-gliff.md), la [revisión H1](docs/h1-review.md) y el [contrato de conexión V1](protocol/v1/connection.md). Integrar Gliff v0.5.1 Linux (commit `fc8cb3bf7e940ac8820ca16efb3735c150283061`) y variante Windows zero-copy D3D11 (commit `46fed40bce8c18294b7330fc767c084b2d0d33cb`), verificando su reproducibilidad y el inventario transitivo P2-1; resolver P2-4 y P3-5 mediante cambios funcionales mínimos de frames en vuelo, pacing y configuración de sesión, sin incorporar las opciones diagnósticas experimentales. Validar video nativo con VA-API, Dual420 4:4:4, Media Foundation/D3D11 y resolución nativa, caps 30/60, respetando autenticación y cifrado H2. La apertura de sesión debe usar la vinculación de po-link; las claves SSH de desarrollo sirven para automatizar pruebas, no como credenciales del usuario del producto. Las pruebas que afecten el escritorio requieren recuperación local preparada. Los controles de T10, resize T11 y overlay/foco T12 tienen tareas propias; distribución H.264 e inventario/avisos finales corresponden a T19. Ver [entorno](docs/entorno-desarrollo.md) y [SSH bidireccional](docs/ssh-desarrollo.md). Registrar la base Git al iniciar H3 y verificar ambos equipos; pedir las ventanas de prueba necesarias antes de interrumpir el uso normal de Windows.
+
+Estado de entrega: último SHA comprobado del clon Windows `b3ecd31955a257fdfdad04cfd981d2625b33aca1`, limpio porque las correcciones H2 se compilaron en copia temporal, ya retirada. Sincronizar con el SHA vigente de Omarchy tras autorización. Se verificaron puertos 48126/48127 libres y ausencia de ambientes de prueba; no consta confirmación del retiro de la última regla UFW de revisión `po-link-h2-review` (TCP/48127 desde 192.168.68.54 por enp195s0 hacia 192.168.68.59). Comprobar su estado antes de nuevas pruebas y retirarla si subsiste.
 
 | Tarea | Entorno | Dependencia | Aceptación y validación | Estado |
 |---|---|---|---|---|
