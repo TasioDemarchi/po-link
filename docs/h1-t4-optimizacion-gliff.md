@@ -211,3 +211,70 @@ Parche de diagnóstico [gliff-v0.5.1-t4-latency-instrumentation.patch](experimen
 La estimación entre relojes usó el mejor RTT de 16,52 ms de solicitudes por SSH persistente, desfase Linux +106,25 ms respecto de Windows e incertidumbre mínima ±8,26 ms, sin excluir deriva. El cálculo Windows → recepción servidor incluso produjo -4,64 ms para CI, señal de que el desfase no permite cuantificar esa etapa con precisión; las comparaciones dentro del host y la interacción total usan relojes locales. La evidencia de etapas indica oportunidad principal en captura/presentación y procesamiento previo al envío del host. Un diagnóstico posterior debe identificar la captura que contiene realmente el marcador y separar espera del compositor, pacing, encode y presentación de Windows. El candidato zero-copy merece cribado con Enshrouded a 30 y 60 FPS, manteniendo resolución y color, antes de decidir integración. Aún no cumple la latencia de SPEC.
 
 Registros privados en %TEMP%/po-link-h1-t4-latency-trace y /tmp/po-link-h1-t4-latency-trace-ANTWMP. Restaurados monitor eDP-1, DPMS, workspaces ocupados y cinco hashes de configuración; sin errores Hyprland ni servidor Gliff activo. El perfil performance ya estaba seleccionado por el usuario. No se instaló ni sustituyó ningún binario.
+
+## Enshrouded con cliente CI zero-copy
+
+Base Git común Windows/Omarchy `500b7aac63e03dd1c06b91548b8a1f5f63bba216`. Mismo artefacto CI verificado y servidor experimental VA-API piso 4 (cap 30 y 60, SHA-256 documentados anteriormente). Ethernet en ambos extremos, perfil performance de Omarchy. El usuario preparó Enshrouded a 3440×1440, pantalla completa, DLSS Calidad y sin generación de cuadros; mantuvo el personaje y la cámara preparados para medir. PresentMon 2.6.1 y telemetría de NVIDIA por segundo; seis capturas de 90 s, tres intervalos de 30 s, foco del juego confirmado antes de cada captura. Gliff a 3392×1384, animación GTK4 y Sharp colour. Visible maximizado y temporalmente topmost, con cuatro colores de un mismo píxel confirmados antes de capturar.
+
+| Condición | FPS 1 / 2 / 3 | Mediana juego | GPU media | Decoder medio | FPS stream |
+|---|---:|---:|---:|---:|---:|
+| A Sin Gliff | 79,80 / 81,90 / 81,85 | 81,85 | 97,61 % | 0 % | — |
+| CI 30 minimizado | 80,42 / 80,32 / 80,23 | 80,32 | 97,87 % | 4,85 % | 29,07 |
+| CI 30 visible | 80,00 / 100,30 / 108,09 | 100,30 | 97,42 % | 4,93 % | 29,12 |
+| CI 60 minimizado | 106,70 / 106,37 / 105,00 | 106,37 | 96,83 % | 9,57 % | 56,44 |
+| CI 60 visible | 104,45 / 103,81 / 105,22 | 104,45 | 96,99 % | 9,63 % | 56,47 |
+| A2 Sin Gliff | 107,80 / 107,74 / 92,96 | 107,74 | 96,94 % | 0 % | — |
+
+La línea base varió aproximadamente 32 % durante el ensayo sin relación demostrada con el streaming. El salto durante la condición visible a 30 y la caída en el último intervalo de A2 hacen que la comparación de pérdida global sea inconclusa. A modo de cribado, la condición 30 minimizada frente a A muestra 1,87 % de pérdida. Comparar 60 minimizado/visible frente a los primeros 60 s de A2 (107,77 FPS) da 1,30 %/3,08 %, respectivamente, con la salvedad de carga cambiante. Estos porcentajes no acreditan aceptación <5 %. Mismo PID y swap chain principal, cero descartados y Hardware Composed: Independent Flip en todas las muestras. Medición válida del comportamiento del stream.
+
+En las cuatro condiciones, 96/96 muestras de resolución 3392×1384; backend GPU zero-copy Media Foundation/D3D11 confirmado, Dual420 y cero muestras log con presentación 4:2:0 o errores. 6103/6103 cuadros a cap 30 y 11884/11884 a cap 60 presentados durante la sesión completa; decode p50/p95 0,5/0,6 ms informado en ambos casos. 29,07–29,12 FPS efectivos a cap 30, 56,44–56,47 a cap 60. Ambos cierres complete=true, end=bye, ssh_exit=0. Sin servidor activo, recuperación de eDP-1, DPMS, workspaces y cinco hashes de configuración verificada. Artefactos privados en %TEMP%/po-link-h1-t4-zero-copy-game-20261220-131314 y /tmp/po-link-h1-t4-zero-copy-game-nbs0qf.
+
+| CSV de frames | SHA-256 |
+|---|---|
+| A-baseline | 7A677462FECA6DDF6F520252AF19106196DBAB1E79EB8A136FB8755E67C1AD26 |
+| ci-30-minimized | AA4C8ADBF6B9E912DEA9C6D07EDA6C53E145565B1D5D6EB9C270F098733165F1 |
+| ci-30-visible | AA39535F22878D53D88FE9231DE36BC0F81D7092C0A91330D547AC0F34D25FFD |
+| ci-60-minimized | CD7436F742AF574721E36EEEC38398A8DEB1A49970B892181923AEABF9B6FE25 |
+| ci-60-visible | 247D89C2AD13F297F59835D2ADEAC176E2543C53C9B700784FD1A1AA2F14EF32 |
+| A2-baseline | 78D2612FE7AD82BCC6C8A5F86ADFBE4BBAE935BF26411846A2C15FE83D2BCA24 |
+
+Se requiere una escena con carga constante y línea base intercalada para verificar impacto con precisión; permanecen pendientes la cadencia mínima exacta y la latencia de SPEC.
+
+### Repetición en escena estable con líneas base intercaladas
+
+El usuario seleccionó otra escena de Enshrouded y confirmó que estaba estable. Se repitieron siete capturas de 90 s (3×30 s), con línea base sin Gliff antes de cada cap y otra después de cap 60. Se conservaron la configuración de juego, la resolución nativa 3392×1384, el color 4:4:4, la animación GTK4, Ethernet y los mismos binarios.
+
+| Condición | FPS 1 / 2 / 3 | Mediana juego | 1% low mediana | P99 ms mediana | GPU media | Decoder medio | FPS stream |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A Sin Gliff | 83,17 / 81,82 / 83,45 | 83,17 | 54,91 | 18,17 | 97,32 % | 0 % | — |
+| CI 30 minimizado | 82,48 / 82,18 / 82,28 | 82,28 | 54,70 | 18,23 | 97,11 % | 4,80 % | 29,03 |
+| CI 30 visible | 81,92 / 82,00 / 81,83 | 81,92 | 54,75 | 18,23 | 97,10 % | 4,92 % | 29,04 |
+| A2 Sin Gliff | 82,55 / 80,97 / 79,33 | 80,97 | 54,64 | 18,25 | 97,38 % | 0 % | — |
+| CI 60 minimizado | 81,03 / 80,25 / 80,33 | 80,33 | 53,98 | 18,26 | 97,26 % | 9,41 % | 56,59 |
+| CI 60 visible | 79,63 / 79,80 / 79,75 | 79,75 | 51,83 | 18,27 | 97,35 % | 9,65 % | 56,47 |
+| A3 Sin Gliff | 81,22 / 79,18 / 80,73 | 80,73 | 54,74 | 18,23 | 97,73 % | 0 % | — |
+
+Las medianas de referencia variaron 2,93 % de A a A3 y 0,30 % de A2 a A3. Para una evaluación conservadora de cada par, se usa la mayor de las dos medianas sin Gliff que lo rodean (83,17 a cap 30 y 80,97 a cap 60). La pérdida de FPS medios por intervalo fue:
+
+| Condición | Pérdida frente a mayor base adyacente | Pérdida frente a promedio de bases adyacentes |
+|---|---:|---:|
+| CI 30 minimizado | 1,07 % | -0,26 % |
+| CI 30 visible | 1,50 % | 0,18 % |
+| CI 60 minimizado | 0,79 % | 0,64 % |
+| CI 60 visible | 1,51 % | 1,36 % |
+
+Las cuatro pérdidas conservadoras están por debajo del 5 % en el cribado; el valor negativo de 30 minimizado en el promedio de bases es variación de la medición. Incluso usando la mayor referencia de toda la serie, 83,17 FPS, la pérdida máxima es 4,11 % (60 visible). El 1% low mediano de 60 visible fue 51,83 FPS frente a 54,64–54,74 FPS de referencias adyacentes; P99 mediano 18,27 ms frente a 18,25/18,23. La diferencia de 1% low debe considerarse junto a la cadencia de juego promedio. La escena y el tiempo difieren de ensayos anteriores de v0.6.0, por lo que no se atribuye una diferencia cuantitativa exacta entre clientes a zero-copy. Esta repetición de 90 s por condición sustenta la viabilidad de impacto, pendiente de confirmación de aceptación con la duración acordada de 180 s por condición.
+
+Mismo swap chain principal y modo Hardware Composed: Independent Flip, cero descartados y cero frames de otras cadenas. 96/96 muestras nativas por condición, 43 ventanas de log por sesión sin presentaciones 4:2:0 ni errores. A cap 30, 6098/6098 cuadros presentados y decode interno p50/p95 0,5/0,6 ms. A cap 60, 11873/11873 y 0,4/0,5 ms. El stream mantiene aproximadamente 29 y 56,5 FPS, respectivamente; falta corregir pacing para alcanzar los 30 FPS exactos de mínimo y 60 de objetivo. La latencia total permanece pendiente. Se recuperó monitor eDP-1, DPMS, workspaces ocupados y cinco hashes, sin errores Hyprland o servidores Gliff activos. Los clientes cerraron correctamente. El juego quedó abierto para el usuario.
+
+Artefactos privados en %TEMP%/po-link-h1-t4-zero-copy-stable-20261220-132736 y /tmp/po-link-h1-t4-zero-copy-stable-hF0DDC.
+
+| CSV de frames | SHA-256 |
+|---|---|
+| A-baseline | 7180B0E40BD77A46578B70C53D0D16349AFA1AD175EEC45401AC1930FA7EE64B |
+| ci-30-minimized | FEE7496CD94DEB851EC4F88D003B48BBC485017B55F138DA7E5338D214E1E8A7 |
+| ci-30-visible | 137E33793BA30F7C3CE3CB8E6E7DC1C664508B2E120C96D64C7A8208C37F3864 |
+| A2-baseline | D6E8954214C21353D1E6320C9B5D2FCE914381966F9459EC85F1935359BD1BCA |
+| ci-60-minimized | AAD79D3CE1603CF5D4409EBBFF2649B0BAB633D29586C3358456EE58D5E4931B |
+| ci-60-visible | 46866E4FA79A2AC9021E36E7A4F200F3B01CC8F7F5487801BA15AA7C8562D916 |
+| A3-baseline | 0EB41FC8C327E41F6DBFC8D6DC555146A337A08DF0330A3ED22BE1AD9AF9529C |
