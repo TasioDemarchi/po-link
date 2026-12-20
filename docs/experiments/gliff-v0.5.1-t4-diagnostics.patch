@@ -1,0 +1,76 @@
+diff --git i/crates/gliff-server/src/rate.rs w/crates/gliff-server/src/rate.rs
+index 601f81a..3387da5 100644
+--- i/crates/gliff-server/src/rate.rs
++++ w/crates/gliff-server/src/rate.rs
+@@ -287 +287,7 @@ impl LinkEstimator {
+-        let floor = (2 * self.largest_frame.max(self.avg_frame_bytes as usize)).max(96 * 1024);
++        let floor_frames = if std::env::var("POLINK_T4_INFLIGHT_4").as_deref() == Ok("1") {
++            4
++        } else {
++            2
++        };
++        let floor =
++            (floor_frames * self.largest_frame.max(self.avg_frame_bytes as usize)).max(96 * 1024);
+diff --git i/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
+index 28350ff..b1f6407 100644
+--- i/crates/gliff-server/src/session.rs
++++ w/crates/gliff-server/src/session.rs
+@@ -575,0 +576 @@ impl Session {
++                tracing::debug!(frame_id, "polink t4 ack received");
+@@ -860,0 +862 @@ impl Session {
++                tracing::debug!(next_frame_id = self.frame_id, "polink t4 capture delivered");
+@@ -918,0 +921,6 @@ impl Session {
++            tracing::debug!(
++                next_frame_id = self.frame_id,
++                inflight_bytes = self.link.inflight_bytes(),
++                cap = self.link.cap_bytes(now, self.ctl.is_slow_start()),
++                "polink t4 cap blocked"
++            );
+@@ -925,0 +934,10 @@ impl Session {
++                    if std::env::var("POLINK_T4_CAPTURE_OVERLAP").as_deref() == Ok("1")
++                        && !self.capture_asked
++                    {
++                        tracing::debug!(
++                            next_frame_id = self.frame_id + 1,
++                            "polink t4 capture requested before encode"
++                        );
++                        self.capturer().request_frame().ok();
++                        self.capture_asked = true;
++                    }
+@@ -1257,0 +1276 @@ impl Session {
++            fps_cmd = self.fps_cmd,
+@@ -1273 +1292,7 @@ impl Session {
+-        self.link.on_sent(t0, self.frame_id, total, app_limited);
++        let sent_at = if std::env::var("POLINK_T4_ACK_AFTER_ENCODE").as_deref() == Ok("1") {
++            now
++        } else {
++            t0
++        };
++        self.link
++            .on_sent(sent_at, self.frame_id, total, app_limited);
+diff --git i/crates/gliff-vk/src/device.rs w/crates/gliff-vk/src/device.rs
+index 2594aab..2463e6f 100644
+--- i/crates/gliff-vk/src/device.rs
++++ w/crates/gliff-vk/src/device.rs
+@@ -291,0 +292,2 @@ impl Gpu {
++            && !(self.video_encode.is_some()
++                && std::env::var("POLINK_T4_VULKAN").as_deref() == Ok("1"))
+diff --git i/crates/gliff-vk/src/pipeline.rs w/crates/gliff-vk/src/pipeline.rs
+index 47ab03a..056ed83 100644
+--- i/crates/gliff-vk/src/pipeline.rs
++++ w/crates/gliff-vk/src/pipeline.rs
+@@ -280,0 +281 @@ impl Encoder {
++        let started = std::time::Instant::now();
+@@ -304,0 +306,2 @@ impl Encoder {
++        let split_us = started.elapsed().as_micros();
++        let submit_started = std::time::Instant::now();
+@@ -309,0 +313,2 @@ impl Encoder {
++        let submit_us = submit_started.elapsed().as_micros();
++        let finish_started = std::time::Instant::now();
+@@ -314,0 +320,6 @@ impl Encoder {
++        tracing::debug!(
++            split_us,
++            submit_us,
++            finish_us = finish_started.elapsed().as_micros(),
++            "polink t4 encoder stages"
++        );
