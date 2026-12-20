@@ -1,3 +1,4 @@
+mod lan;
 mod protocol;
 
 use std::fs;
@@ -75,9 +76,13 @@ impl Drop for Socket {
     }
 }
 
-fn handle_connection(mut stream: UnixStream) -> io::Result<()> {
+fn handle_connection(stream: UnixStream) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    handle_hello(stream)
+}
+
+fn handle_hello(mut stream: impl Read + Write) -> io::Result<()> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut request = Vec::new();
     let mut byte = [0];
@@ -109,11 +114,15 @@ fn handle_connection(mut stream: UnixStream) -> io::Result<()> {
     stream.write_all(b"\n")
 }
 
-fn run(path: PathBuf) -> io::Result<()> {
+fn run(path: PathBuf, lan_address: Option<lan::LanAddress>) -> io::Result<()> {
     install_signal_handlers()?;
     let socket = Socket::bind(path)?;
+    let network = lan_address.map(lan::Lan::bind).transpose()?;
     println!("po-link-host ready (protocol v{})", protocol::VERSION);
     while !STOP.load(Ordering::Relaxed) {
+        if let Some(network) = &network {
+            network.poll()?;
+        }
         match socket.listener.accept() {
             Ok((stream, _)) => {
                 if let Err(error) = handle_connection(stream) {
@@ -132,21 +141,36 @@ fn run(path: PathBuf) -> io::Result<()> {
     Ok(())
 }
 
-fn socket_path() -> io::Result<PathBuf> {
+fn arguments() -> io::Result<(PathBuf, Option<lan::LanAddress>)> {
     let mut args = std::env::args_os().skip(1);
-    match (args.next(), args.next(), args.next()) {
-        (Some(flag), Some(path), None) if flag == "--socket" && Path::new(&path).is_absolute() => {
-            Ok(PathBuf::from(path))
-        }
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: po-link-host --socket /absolute/private/directory/control.sock",
-        )),
+    let invalid = || {
+        io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "usage: po-link-host --socket /absolute/private/directory/control.sock [--lan IPv4/prefix]",
+    )
+    };
+    let flag = args.next().ok_or_else(invalid)?;
+    let path = args.next().ok_or_else(invalid)?;
+    if flag != "--socket" || !Path::new(&path).is_absolute() {
+        return Err(invalid());
     }
+    let network = match args.next() {
+        None => None,
+        Some(flag) if flag == "--lan" => {
+            let address = args.next().ok_or_else(invalid)?;
+            if args.next().is_some() {
+                return Err(invalid());
+            }
+            Some(lan::LanAddress::parse(
+                address.to_str().ok_or_else(invalid)?,
+            )?)
+        }
+        _ => return Err(invalid()),
+    };
+    Ok((PathBuf::from(path), network))
 }
-
 fn main() -> std::process::ExitCode {
-    match socket_path().and_then(run) {
+    match arguments().and_then(|(path, network)| run(path, network)) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("po-link-host: {error}");

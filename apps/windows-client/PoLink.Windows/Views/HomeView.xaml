@@ -6,7 +6,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Margin="0,0,0,12">
             <TextBlock Text="Dispositivos" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" AutomationProperties.Name="Configuración">
+            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" IsEnabled="{Binding IsPreview}" AutomationProperties.Name="Configuración">
                 <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Configuración" VerticalAlignment="Center"/></StackPanel>
             </Button>
         </Grid>
@@ -52,7 +52,7 @@
                 <Button Command="{Binding Navigate}" CommandParameter="Pair" AutomationProperties.Name="Vincular dispositivo">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="+" Foreground="{StaticResource Primary}" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Vincular dispositivo" VerticalAlignment="Center"/></StackPanel>
                 </Button>
-                <TextBlock Grid.Column="1" Text="Solo red local (LAN) · Demo" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding LanLabel}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </Grid>
         </Border>
     </Grid>

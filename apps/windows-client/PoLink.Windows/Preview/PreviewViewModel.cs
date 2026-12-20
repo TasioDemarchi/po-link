@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.IO;
+using System.Net.Sockets;
+using PoLink.Windows.Network;
 using System.Net;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -18,6 +21,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private readonly DispatcherTimer timer = new();
     private Action? pendingTransition;
     private bool linked = true;
+    private CancellationTokenSource? networkOperation;
+    public bool IsPreview { get; private set; } = true;
+    public bool IsLive => !IsPreview;
+    public string LanStatus { get; private set; } = "";
+    public IReadOnlyList<LanHost> Hosts { get; private set; } = [];
+    private LanHost? selectedHost;
+    public LanHost? SelectedHost
+    {
+        get => selectedHost;
+        set { selectedHost = value; Notify(); }
+    }
+    public bool CanProbe => networkOperation is null;
+    public bool CanConfirmHost => CanProbe && SelectedHost is not null;
+    public string LanLabel => IsPreview ? "Solo red local (LAN) · Demo" : "Solo red local (LAN)";
     private bool autoConnect = true;
     private string address = "192.168.1.42";
     private bool showRevoke;
@@ -85,6 +102,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Disconnect = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
     }
 
+    public void EnableLive()
+    {
+        IsPreview = false;
+        linked = false;
+        address = "";
+        Home = HomeState.Empty;
+    }
+
+    public void CancelNetwork()
+    {
+        networkOperation?.Cancel();
+        networkOperation = null;
+    }
+
     public void ApplyArguments(string[] args)
     {
         for (var i = 0; i < args.Length; i++)
@@ -138,6 +169,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         timer.Stop();
         pendingTransition = null;
+        CancelNetwork();
+        if (IsLive && screen is PreviewScreen.Settings or PreviewScreen.Session) return;
         if (screen == PreviewScreen.Home) Home = linked ? HomeState.Available : HomeState.Empty;
         if (screen == PreviewScreen.Pair) Pair = PairState.Discovery;
         if (screen == PreviewScreen.Settings) ShowRevoke = false;
@@ -146,6 +179,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Screen = screen;
         Notify();
         if (changed) ScreenChanged?.Invoke(this, EventArgs.Empty);
+        if (IsLive && screen == PreviewScreen.Pair) _ = RunLanActionAsync("Discovery");
     }
 
     private void BeginConnection()
@@ -160,6 +194,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         timer.Stop();
         pendingTransition = null;
+        if (IsLive) { _ = RunLanActionAsync(action); return; }
         switch (action)
         {
             case "Cancel": NavigateTo(PreviewScreen.Home); return;
@@ -175,6 +210,62 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             default: Pair = PairState.Discovery; break;
         }
         Notify();
+    }
+
+    private async Task RunLanActionAsync(string action)
+    {
+        CancelNetwork();
+        if (action == "Cancel") { NavigateTo(PreviewScreen.Home); return; }
+        if (action == "Manual")
+        {
+            Pair = PairState.Manual;
+            LanStatus = "";
+            Notify();
+            return;
+        }
+        if (action == "Request" && SelectedHost is null) return;
+        var operation = new CancellationTokenSource();
+        networkOperation = operation;
+        Pair = action == "Search" ? PairState.Manual : PairState.Discovery;
+        LanStatus = action == "Discovery" ? "Buscando equipos en LAN…" : "Comprobando disponibilidad…";
+        if (action == "Discovery") { Hosts = []; SelectedHost = null; }
+        Notify();
+        try
+        {
+            if (action == "Discovery")
+            {
+                var hosts = await LanDiscovery.DiscoverAsync(operation.Token);
+                if (networkOperation != operation) return;
+                Hosts = hosts;
+                SelectedHost = hosts.FirstOrDefault();
+                LanStatus = hosts.Count == 0 ? "No se encontraron equipos. Reintentá o ingresá una IP." :
+                    "Equipos detectados. Identidad pendiente de verificar.";
+            }
+            else
+            {
+                var host = await LanDiscovery.ProbeAsync(action == "Search" ? Address : SelectedHost!.Address.ToString(), operation.Token);
+                if (networkOperation != operation) return;
+                Hosts = [host];
+                SelectedHost = host;
+                Pair = PairState.Discovery;
+                LanStatus = "Host disponible. Identidad pendiente de verificar. Vinculación aún no disponible.";
+            }
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or SocketException or OperationCanceledException or System.Net.NetworkInformation.NetworkInformationException)
+        {
+            if (networkOperation != operation) return;
+            LanStatus = error is InvalidDataException ? error.Message :
+                "No se pudo comprobar disponibilidad. Verificá la IP y la red local.";
+        }
+        finally
+        {
+            if (networkOperation == operation)
+            {
+                networkOperation = null;
+                Notify();
+            }
+            operation.Dispose();
+        }
     }
 
     private void Schedule(Action transition, int milliseconds)

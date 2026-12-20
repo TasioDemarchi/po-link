@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:PoLink.Windows.Controls">
-    <Grid Margin="24">
+    <Grid Margin="24"><Grid.Resources><BooleanToVisibilityConverter x:Key="BoolVisibility"/></Grid.Resources><Grid Visibility="{Binding IsPreview, Converter={StaticResource BoolVisibility}}">
         <Grid Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Discovery}">
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
@@ -49,6 +49,31 @@
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel><TextBlock Text="Dispositivo vinculado" Style="{StaticResource Heading}" Margin="0,0,0,12"/><Border Style="{StaticResource SuccessCard}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="✓" FontSize="20" Foreground="{StaticResource Success}" Margin="0,0,12,0"/><StackPanel Grid.Column="1"><TextBlock Text="Omarchy verificado y autorizado" Style="{StaticResource Title}" Foreground="{StaticResource Success}"/><TextBlock Text="Identidad de ejemplo 4F:9A:2C:8E confirmada en esta vista simulada. Ya podés explorar el inicio." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid></Border></StackPanel>
             <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0"><Button Content="Ir al inicio" Style="{StaticResource PrimaryButton}" Command="{Binding PairAction}" CommandParameter="Finish" HorizontalAlignment="Right"/></Border>
+        </Grid>
+            </Grid>
+        <Grid Visibility="{Binding IsLive, Converter={StaticResource BoolVisibility}}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel>
+                <TextBlock Text="Buscar en la red local" Style="{StaticResource Heading}"/>
+                <TextBlock Text="{Binding LanStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Discovery}">
+                    <ListBox ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" DisplayMemberPath="Description"
+                             Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Outline}" MaxHeight="100"/>
+                    <Button Content="Comprobar equipo" Command="{Binding PairAction}" CommandParameter="Request" IsEnabled="{Binding CanConfirmHost}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                    <Button Content="¿No aparece? Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,8,0,0"/>
+                </StackPanel>
+                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Manual}">
+                    <TextBlock Text="Dirección IPv4 en LAN" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Dirección IP en LAN"/>
+                    <Button Content="Buscar equipo" Command="{Binding PairAction}" CommandParameter="Search" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </StackPanel>
+            <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/>
+                    <Button Content="Buscar automáticamente" Command="{Binding PairAction}" CommandParameter="Discovery" IsEnabled="{Binding CanProbe}"/>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

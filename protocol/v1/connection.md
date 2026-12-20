@@ -49,3 +49,7 @@ Las respuestas pueden ordenar los campos JSON de cualquier manera. El cliente ve
 El cierre de transporte o la ausencia de respuesta indican fallo de comunicación. Ante una versión incompatible, el consumidor debe detener la negociación. Los errores tienen códigos estables y no incluyen el contenido recibido.
 
 Las futuras extensiones de conexión deben documentar sus mensajes y compatibilidad. La apertura de sesiones, vinculación, red y streaming se definen en las tareas correspondientes.
+
+## Transporte LAN T6
+
+La disponibilidad reutiliza hello V1 y framing LF. El host habilita explícitamente la escucha de desarrollo con --lan IPv4/prefijo RFC1918. Puerto provisional 48126: UDP broadcast dirigido a la subred para descubrimiento y respuesta unicast desde la IP del host; TCP unicast para IP manual y confirmación. UDP descarta mensajes inválidos o incompatibles; TCP conserva los errores y plazos de T5. El cliente busca en interfaces Ethernet/Wi-Fi IPv4 privadas conectadas, con plazos de tres segundos UDP y cuatro segundos TCP. La identidad permanece sin verificar; T7 incorporará autenticación y cifrado.

@@ -11,7 +11,8 @@ public partial class App : Application
         var preview = new PreviewViewModel();
         try
         {
-            preview.ApplyArguments(e.Args);
+            if (e.Args.Length == 0) preview.EnableLive();
+            else preview.ApplyArguments(e.Args);
         }
         catch (ArgumentException exception)
         {

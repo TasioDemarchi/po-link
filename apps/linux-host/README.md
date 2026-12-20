@@ -1,6 +1,6 @@
 # po-link-host
 
-Servicio de usuario Rust para Omarchy. T5 implementa el ciclo de vida local y el contrato [V1](../../protocol/v1/connection.md).
+Servicio de usuario Rust para Omarchy. T5 implementa el ciclo de vida local y el contrato [V1](../../protocol/v1/connection.md). T6 incorpora disponibilidad LAN opcional.
 
 ## Compilar y validar
 
@@ -39,6 +39,18 @@ PY
 ```
 
 Ctrl+C o SIGTERM detienen el servicio y retiran el socket. Un segundo proceso no puede reemplazar un socket existente.
+
+## Disponibilidad LAN de desarrollo (T6)
+
+La escucha de red se habilita explícitamente al ejecutar el servicio con una IPv4 privada y el prefijo real de la interfaz. Por ejemplo, para la interfaz Ethernet del entorno de pruebas:
+
+```bash
+runtime_dir=$(mktemp -d)
+cargo run --offline --locked -- --socket "$runtime_dir/control.sock" --lan 192.168.68.59/22
+rmdir "$runtime_dir"
+```
+
+El descubrimiento emplea UDP 48126 hacia el broadcast dirigido de la subred (192.168.71.255 en este ejemplo). La IP manual y comprobación usan TCP 48126 hacia la dirección del host. Permitir ambos flujos exclusivamente desde el equipo de prueba mediante las reglas del firewall local que autorice el usuario. La escucha anuncia disponibilidad idle y la autenticación y el cifrado se incorporan en T7. Ctrl+C o SIGTERM liberan también las escuchas de red.
 
 ## Unidad de usuario
 

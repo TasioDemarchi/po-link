@@ -1,6 +1,6 @@
-# Cliente Windows — vista visual de po-link
+# Cliente Windows de po-link
 
-Prototipo nativo WPF de H5/T17 adelantado por autorización excepcional. Usa únicamente datos simulados en memoria; no inicia SSH, descubrimiento, vinculación real, streaming ni operaciones sobre monitores de Omarchy. No guarda preferencias ni claves.
+Cliente nativo WPF con descubrimiento y comprobación de disponibilidad LAN de H2/T6. Conserva las pantallas simuladas aprobadas de H5/T17 como escenarios de previsualización. La identidad del host descubierto queda pendiente de verificación y la vinculación corresponde a T7.
 
 ## Compilar y ejecutar
 
@@ -14,11 +14,15 @@ $dotnet = Join-Path $env:LOCALAPPDATA 'po-link\tools\dotnet-10.0.405\dotnet.exe'
 & $dotnet run --project .\PoLink.Windows\PoLink.Windows.csproj --no-build
 ```
 
-Si el SDK ya está disponible en PATH, se puede usar `dotnet` directamente. La versión de SDK definitiva del producto queda pendiente de H1. El proyecto no requiere paquetes NuGet externos.
+Si el SDK ya está disponible en PATH, se puede usar `dotnet` directamente. El proyecto no requiere paquetes NuGet externos.
+
+## Descubrir un host T6
+
+Iniciar sin argumentos, seleccionar Vincular dispositivo y esperar la búsqueda automática. Los resultados se identifican por IP y versión del servicio. Comprobar equipo consulta `hello` V1 por TCP. Si el host no aparece, elegir Ingresar IP manual y Buscar equipo. El host requiere escucha LAN explícita según las instrucciones del [servicio Linux](../linux-host/README.md).
 
 ## Explorar las pantallas
 
-La navegación del inicio, configuración, vinculación y sesión utiliza acciones simuladas. Conectar y solicitar vínculo muestran progreso previo al cambio de estado ficticio. Para ver un estado estable sin agregar controles de previsualización a la interfaz, iniciar una vista por argumento:
+En el modo explícito de previsualización, la navegación del inicio, configuración, vinculación y sesión utiliza acciones simuladas. Conectar y solicitar vínculo muestran progreso previo al cambio de estado ficticio. Para ver un estado estable sin agregar controles de previsualización a la interfaz, iniciar una vista por argumento:
 
 ```powershell
 & $dotnet run --project .\PoLink.Windows\PoLink.Windows.csproj --no-build -- --preview session-vertical --overlay detailed
@@ -33,4 +37,4 @@ La navegación del inicio, configuración, vinculación y sesión utiliza accion
 
 `--overlay hidden|basic|detailed` permite elegir la vista del overlay al iniciar. También se puede cambiar desde Configuración u Opciones de sesión. Todos los indicadores de video y red son valores de ejemplo, señalados como simulados. Al cambiar el tamaño de la ventana, se reorganizan los paneles del escritorio de ejemplo y se actualiza la dimensión indicada en la vista.
 
-El código y las referencias de diseño se describen en [DESIGN.md](../../DESIGN.md). Todavía no existe un proyecto de pruebas de lógica ni un flujo de integración con Linux; las verificaciones del alcance visual son la compilación y la apertura e inspección de las ventanas WPF.
+El código y las referencias de diseño se describen en [DESIGN.md](../../DESIGN.md). Todavía no existe un proyecto de pruebas unitarias de Windows. Las verificaciones T6 se documentan en TASKS.md.

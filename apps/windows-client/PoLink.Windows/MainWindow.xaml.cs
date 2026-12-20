@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         this.preview = preview;
         InitializeComponent();
         DataContext = preview;
+        Closed += (_, _) => preview.CancelNetwork();
         SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(RespectMonitorWorkArea);
         preview.ScreenChanged += (_, _) => SizeForScreen();
         SizeForScreen();
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
     {
         var menu = OptionsButton.ContextMenu;
         menu.DataContext = preview;
+        Closed += (_, _) => preview.CancelNetwork();
         menu.PlacementTarget = OptionsButton;
         foreach (var item in menu.Items.OfType<System.Windows.Controls.MenuItem>())
             if (item.CommandParameter is string mode && Enum.TryParse<OverlayMode>(mode, out var overlay))
