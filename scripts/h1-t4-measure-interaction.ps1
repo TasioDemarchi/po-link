@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [int] $Trials = 25,
     [switch] $InteractionOnly,
-    [switch] $UseKeyboard
+    [switch] $UseKeyboard,
+    [string] $StatsPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,10 @@ public static class T4Interaction {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -65,6 +70,29 @@ function Set-Size([int] $Width, [int] $Height) {
     }
 }
 
+function Set-ClientFocus {
+    [uint32]$focused = 0
+    $thread = [T4Interaction]::GetWindowThreadProcessId([T4Interaction]::GetForegroundWindow(), [ref]$focused)
+    if ($focused -ne $ClientProcessId) {
+        $current = [T4Interaction]::GetCurrentThreadId()
+        $attached = [T4Interaction]::AttachThreadInput($current, $thread, $true)
+        try {
+            [T4Interaction]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+            [T4Interaction]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+            [void][T4Interaction]::SetForegroundWindow($handle)
+        } finally {
+            if ($attached) { [void][T4Interaction]::AttachThreadInput($current, $thread, $false) }
+        }
+    }
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [void][T4Interaction]::GetWindowThreadProcessId([T4Interaction]::GetForegroundWindow(), [ref]$focused)
+        if ($focused -eq $ClientProcessId) { return }
+        Start-Sleep -Milliseconds 50
+    } while ($deadline.ElapsedMilliseconds -lt 1500)
+    throw 'Gliff could not regain foreground focus.'
+}
+
 $handle = $process.MainWindowHandle
 if ($handle -eq [IntPtr]::Zero) { throw 'Client has no main window.' }
 $dc = [T4Interaction]::GetDC([IntPtr]::Zero)
@@ -74,7 +102,7 @@ try {
     if (-not $InteractionOnly) {
         [void] [T4Interaction]::ShowWindow($handle, 9)
         Set-Size 1600 1000
-        [void] [T4Interaction]::SetForegroundWindow($handle)
+        Set-ClientFocus
         $rect = Get-Rect
         [void] (Wait-Colour ($rect.Left + 650) ($rect.Top + 600) 'green' ([Diagnostics.Stopwatch]::StartNew()))
 
@@ -106,18 +134,33 @@ try {
 
     [void] [T4Interaction]::ShowWindow($handle, 3)
     [void] [T4Interaction]::SetWindowPos($handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013)
-    [void] [T4Interaction]::SetForegroundWindow($handle)
+    Set-ClientFocus
     $rect = Get-Rect
     [void] (Wait-Colour ($rect.Left + 650) ($rect.Top + 600) 'yellow' ([Diagnostics.Stopwatch]::StartNew()))
     $markerX = $rect.Left + 150
     $markerY = $rect.Top + 200
     [void] [T4Interaction]::SetCursorPos(($rect.Left + 450), ($rect.Top + 420))
-    Start-Sleep -Milliseconds 300
+    if ($StatsPath) {
+        $grabDeadline = [Diagnostics.Stopwatch]::StartNew()
+        $grabbed = $false
+        do {
+            try {
+                $inputState = (Get-Content -LiteralPath $StatsPath -Raw | ConvertFrom-Json -ErrorAction Stop).input
+                $grabbed = $inputState.grab -and $inputState.hook -eq 'grab'
+            } catch { $grabbed = $false }
+            if ($grabbed) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($grabDeadline.ElapsedMilliseconds -lt 7000)
+        if (-not $grabbed) { throw 'Gliff did not report an active keyboard grab.' }
+    } else {
+        Start-Sleep -Milliseconds 2500
+    }
     $marker = Get-Colour $markerX $markerY
     if ($marker -notin @('black', 'white')) { throw "Unexpected interaction marker: $marker" }
 
     $inputRows = foreach ($i in 1..$Trials) {
         $expected = if ($marker -eq 'black') { 'white' } else { 'black' }
+        $inputUnixMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $clock = [Diagnostics.Stopwatch]::StartNew()
         if ($UseKeyboard) {
             [T4Interaction]::keybd_event(0x20, 0x39, 0, [UIntPtr]::Zero)
@@ -127,7 +170,12 @@ try {
             [T4Interaction]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         }
         $visible = Wait-Colour $markerX $markerY $expected $clock
-        [pscustomobject]@{ Trial = $i; Marker = $expected; InputToDesktopPixelMs = [Math]::Round($visible, 2) }
+        [pscustomobject]@{
+            Trial = $i
+            Marker = $expected
+            InputUnixMs = $inputUnixMs
+            InputToDesktopPixelMs = [Math]::Round($visible, 2)
+        }
         $marker = $expected
         Start-Sleep -Milliseconds (300 + (Get-Random -Minimum 0 -Maximum 200))
     }

@@ -7,6 +7,7 @@ import time
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 
@@ -17,8 +18,10 @@ def main():
     args = parser.parse_args()
     app = Gtk.Application(application_id="dev.polink.h1t4interaction")
     marker_on = False
+    last_drawn_marker = None
 
     def draw(_area, context, width, height):
+        nonlocal last_drawn_marker
         if width < 1200:
             background = (0.10, 0.12, 0.85)  # tall
         elif width < 2200:
@@ -32,6 +35,9 @@ def main():
         context.set_source_rgb(*(1.0, 1.0, 1.0) if marker_on else (0.03, 0.03, 0.03))
         context.rectangle(60, 60, 220, 220)
         context.fill()
+        if marker_on != last_drawn_marker:
+            print(f"draw marker={int(marker_on)} monotonic_ns={time.monotonic_ns()} wall_ns={time.time_ns()}", flush=True)
+            last_drawn_marker = marker_on
         context.set_source_rgb(1, 1, 1)
         context.set_font_size(26)
         context.move_to(60, 325)
@@ -54,7 +60,7 @@ def main():
         def toggle(source):
             nonlocal marker_on
             marker_on = not marker_on
-            print(f"{source} marker={int(marker_on)} monotonic_ns={time.monotonic_ns()}", flush=True)
+            print(f"{source} marker={int(marker_on)} monotonic_ns={time.monotonic_ns()} wall_ns={time.time_ns()}", flush=True)
             area.queue_draw()
 
         gesture.connect("pressed", lambda *_args: toggle("click"))

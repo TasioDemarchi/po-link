@@ -149,3 +149,65 @@ Finalizada la medición, Gliff cerró limpiamente (`complete=true`, `end=bye`, `
 | Decisión, dependencias y licencias | Inventario Linux registrado y Gliff mantenido como candidato; expediente Windows y distribución H.264 pendientes. |
 
 T4 sigue **en progreso**, con evidencia explícita de los dos objetivos que requieren resolución. La siguiente investigación debe aislar la latencia de entrada y presentación de frames en Windows/Linux y validar una política de cadencia y minimización que conserve calidad y reduzca la carga de la GPU del juego; no se reduce ningún otro objetivo de SPEC. H1 conserva la revisión independiente obligatoria.
+
+## Investigación del impacto del juego con cadencia objetivo de 30 FPS
+
+Fecha 2026-12-20. Base sincronizada `12c28b7c15710875d2e5c9ad985f90a08c21edc7`. El usuario confirmó la escena de Enshrouded estable y autorizó aprovecharla para comparar GPU y CPU a 30 FPS. Mismo hardware, 3440×1440 en el juego, salida Gliff 3392×1384, Ethernet, corriente/performance, Sharp colour y movimiento sintético. Se mantuvo el servidor experimental del piso de cuatro cuadros. En una copia aislada se cambió únicamente `const MAX_FPS: u32 = 60;` a `30` en `crates/gliff-server/src/session.rs`, se compiló offline tras la autorización previa de dependencias y se conservó por separado el binario `fps30-bin/gliff-server`, SHA-256 `ee3a9359fbb28cef8ace9eac7b3dfb4a33c84a6e1c0661b6ff3749171ceab697`. Se restauró el código fuente experimental a 60 y se verificó que el binario original regenerado era idéntico al previo (`b07d83959cefd62ebff6b630facd60348797fb73f5c717780d6243d88df615dd`). Alternativamente, la selección de cadencia deberá integrarse en el producto posterior mediante configuración; la constante temporal sirve solo para medir.
+
+Se comparó el mismo codificador GPU en Omarchy y dos configuraciones de gliff-win 0.6.0: `gpu_decode=true` (Media Foundation/D3D11) y `gpu_decode=false` (OpenH264 CPU). La [documentación de gliff-win v0.6.0](https://github.com/wynandt/gliff-win/blob/v0.6.0/docs/settings.md#gpu-decode) describe que ambas rutas pueden reconstruir 4:4:4 y el resultado de decode es equivalente; la ruta GPU de esa versión lee los cuadros de vuelta a CPU y los sube para dibujarlos. Las pruebas de cada sesión confirmaron 88/88 muestras de resolución 3392×1384, Dual420, cero imágenes 4:2:0 y GPU→GPU o GPU→CPU según el caso. Se ejecutaron 90 s por condición, divididos en tres intervalos de 30 s, como cribado comparativo (la aceptación final del juego requiere repetir el método de 180 s). La captura base levantó PresentMon y luego la verificación inmediata de foco falló por una carrera de la transición; se comprobó que el juego tenía el foco y PresentMon terminó su medición temporizada. La telemetría de GPU de base se recuperó para los últimos 66 s. Se corrigió el script para esperar hasta 1,5 s la transición de foco y conservar el error original si no puede detener un proceso elevado. Las cuatro capturas siguientes verificaron el foco. Un mismo PID/swap chain del juego y modo `Hardware Composed: Independent Flip`, cero frames descartados y cero de otras cadenas en las cinco condiciones.
+
+| Condición | FPS juego, 3 intervalos de 30 s | Mediana | Pérdida | FPS stream | Bitrate stream | Decode medio | Decoder GPU Windows |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A Sin Gliff | 83,42 / 83,27 / 83,17 | 83,27 | — | — | — | — | 0 % |
+| GPU a 30, minimizado | 80,37 / 80,43 / 80,18 | 80,37 | 3,48 % | 29,04 | 17,42 Mbps | 10,16 ms | 4,74 % |
+| GPU a 30, visible | 80,25 / 80,27 / 80,41 | 80,27 | 3,60 % | 29,07 | 17,06 Mbps | 10,02 ms | 4,80 % |
+| CPU a 30, minimizado | 82,52 / 82,53 / 82,52 | 82,52 | **0,90 %** | 29,30 | 15,16 Mbps | 20,81 ms | 0 % |
+| CPU a 30, visible | 82,60 / 82,47 / 83,07 | 82,60 | **0,80 %** | 29,32 | 17,18 Mbps | 22,67 ms | 0 % |
+
+La carga media GPU del juego fue 97,48 % en la base parcial y 96,98–97,00 % en los cuatro ensayos. El ajuste de cadencia redujo el impacto a menos del 5 % en ambas condiciones. Cambiar la decodificación a CPU redujo aún más el impacto en esta escena limitada por GPU, al costo de unos 10–13 ms adicionales de decode por cuadro respecto al modo GPU. Los 1% low de juego disminuyeron de una mediana 64,08 FPS en la base a aproximadamente 54,6 FPS con ambos backends a 30. Se verificó la resolución y el muestreo de color, sin cuantificar equivalencia perceptual de las capturas H.264 con diferentes bitrates. La cadencia efectiva de 29,04–29,32 FPS queda ligeramente por debajo de 30 FPS del criterio vigente; aún debe corregirse el pequeño déficit de pacing o validar una tolerancia explícita. La ruta CPU es un candidato de bajo impacto, pero sus tiempos de decode se evalúan junto con la latencia total antes de preferirla. No se modifica la configuración habitual del cliente.
+
+CSV de frames privados en `%TEMP%/po-link-h1-t4-game-modes` (SHA-256):
+
+| Archivo | SHA-256 |
+|---|---|
+| `A-baseline-frames.csv` | `bf0fe3381d3630c93c42072a984f236252e701e663882ea06efcfc9ecbea6f5f` |
+| `gpu-30-minimized-frames.csv` | `fa029904f069ab5fcdf7b3608b2c4de5e8b6117aab706b9b1711c9cfcd8e81d2` |
+| `gpu-30-visible-frames.csv` | `3514308d47229ec3b5eaab3a38a1fe34c25232263e6148e3c35bc9f075a5fb04` |
+| `cpu-30-minimized-frames.csv` | `24b05188f6b5f5f275b064581e90ba05b9ca5b049cebe9f9daa46537b86c401a` |
+| `cpu-30-visible-frames.csv` | `fec3152002a9bac8969090b886c425ee3bd3338bb80a376017927296cdae2ea` |
+
+Se cerraron ambas sesiones sin errores, sin servidor Gliff activo. Recuperados panel/DPMS/workspaces y cinco hashes de Omarchy; Enshrouded se conservó abierto. Logs también en `/tmp/po-link-h1-t4-game-modes-cVEST6`.
+
+## Hallazgo en upstream Windows después de v0.6.0
+
+La última release publicada consultada sigue siendo v0.6.0. El árbol `main` `9c85ce5b76a267dcae13c233bf77ef9ccd9af15e` incorpora [PR #143](https://github.com/wynandt/gliff-win/pull/143), que introduce decodificación D3D11 con superficies NV12 residentes en GPU, recombinación 4:4:4 por shader HLSL y decode en un hilo separado. El repositorio declara evitar la lectura de vuelta a CPU y la siguiente subida de píxeles, y conservar la reconstrucción Dual420. Incluye correcciones posteriores de [#144](https://github.com/wynandt/gliff-win/pull/144), [#148](https://github.com/wynandt/gliff-win/pull/148) y [#149](https://github.com/wynandt/gliff-win/pull/149) para ACK, resincronización y gestión de superficies. Es una optimización directamente relevante a la presión GPU/CPU y a la latencia de interacción, y fue evaluada localmente en la prueba descrita abajo. Un artefacto `release-unsigned` del [workflow de CI 50316835121](https://github.com/wynandt/gliff-win/actions/runs/50316835121) corresponde al commit `46fed40bce8c18294b7330fc767c084b2d0d33cb`, mismo árbol Git `fc0d71dcdfd3fe769e78f35dcc3284d16d0a94a1` que main, ejecución exitosa según API GitHub, SHA-256 de archivo `b63fca35819168174973ed00befd8ae4e772bcee6c5da1b843928815fa0ad325`. El usuario autorizó probar el artefacto CI sin firma. Se descargó mediante la interfaz autenticada oficial de GitHub y se verificó el SHA-256 publicado antes de extraerlo. Artefacto 17234364590; SHA-256 del ejecutable gliff-windows.exe: AC96017FEF030026BE06637AF8FBD493FE2D1BB1F656E83AA4D46BA0F8B746F6. Cliente firmado v0.6.0 conservado.
+
+El [PR #146](https://github.com/wynandt/gliff-win/pull/146) incorpora configuración `max_fps` también en el cliente. Envía el argumento del servidor solo si corresponde; el servidor oficial v0.5.1 no lo admite. La propuesta upstream [Gliff #192](https://github.com/omacom/gliff/pull/192) para `--max-fps` no estaba integrada al momento de esta consulta. La variante temporal de 30 FPS mantiene compatibilidad para las mediciones. El soporte real seleccionable debe implementarse o adoptarse cuando ambos extremos dispongan de la opción.
+
+## Comparación de latencia con zero-copy D3D11
+
+El usuario cerró Enshrouded. Se ejecutaron dos series de 25 pulsaciones sobre el mismo target GTK animado con Gliff maximizado, Ethernet, perfil performance, servidor experimental piso 4 y cap 60, captura nativa 3392×1384 en modo Sharp colour, RTX 5070 Ti. Se usó grab por hover en ambos clientes para evitar la demora de adquisición del foco; dos intentos previos con grab por foco se excluyeron porque GTK no recibió la pulsación. El script comprueba el estado del grab antes de enviar las teclas. Las dos series válidas tienen 25/25 pulsaciones corroboradas por el journal de GTK y finalización complete=true, end=bye, ssh_exit=0.
+
+| Cliente | FPS presentados (ventana maximizada) | Decode p50/p95 informado | Interacción p50 | P95 | Máximo | <30 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Firmado 0.6.0 | 56,51 | 5,9/6,9 ms | 70,04 ms | 86,33 ms | 87,00 ms | 0/25 |
+| CI zero-copy | 57,12 | 0,4/0,5 ms | 64,95 ms | 70,15 ms | 70,86 ms | 0/25 |
+
+Ambos conservaron la resolución nativa, Dual420 y cero presentaciones 4:2:0 o errores de decode. El cliente CI confirmó explícitamente decoder GPU zero-copy Media Foundation/D3D11. La mediana de interacción mejoró 5,09 ms (7,3 %) y p95 16,18 ms (18,7 %). Los contadores de decode corresponden a la instrumentación interna particular de cada versión: la ruta nueva entrega superficies GPU y los tiempos no garantizan cubrir toda la ejecución GPU. Asimismo tuvo un máximo de decode inicial de 471,81 ms; se requiere validar el arranque y estabilidad prolongada. La serie es breve y sin carga de juego.
+
+### Descomposición de latencia
+
+Parche de diagnóstico [gliff-v0.5.1-t4-latency-instrumentation.patch](experiments/gliff-v0.5.1-t4-latency-instrumentation.patch), aplicado después del parche experimental anterior con git apply --unidiff-zero. Compilación temporal SHA-256 730b620ddcd8030ebc11fcd9255195e79f84d5df53760bba319e3e5d1e193e3f. Marca recepción de tecla espacio por el servidor y timestamp de presentación de cada captura; GTK registra reloj monotónico y UTC de evento/dibujo, Windows registra UTC de entrada y latencia monotónica a GetPixel. Se asociaron las 25 teclas en orden y cada dibujo con la primera captura cuyo timestamp de presentación es posterior al dibujo. Esta asociación es una aproximación temporal: la captura podría contener todavía el cuadro anterior.
+
+| Mediana por etapa | Firmado | CI |
+|---|---:|---:|
+| Recepción servidor → evento GTK | 4,09 ms | 0,64 ms |
+| Evento GTK → dibujo | 8,51 ms | 7,81 ms |
+| Dibujo → primera presentación posterior | 16,34 ms | 16,32 ms |
+| Dibujo → entrega de esa captura al servidor | 22,38 ms | 21,17 ms |
+| Entrega captura → cuadro en cola (incluye encode) | 14,82 ms | 14,55 ms |
+| Cola → píxel visible Windows, estimación | 24,71 ms | 16,15 ms |
+
+La estimación entre relojes usó el mejor RTT de 16,52 ms de solicitudes por SSH persistente, desfase Linux +106,25 ms respecto de Windows e incertidumbre mínima ±8,26 ms, sin excluir deriva. El cálculo Windows → recepción servidor incluso produjo -4,64 ms para CI, señal de que el desfase no permite cuantificar esa etapa con precisión; las comparaciones dentro del host y la interacción total usan relojes locales. La evidencia de etapas indica oportunidad principal en captura/presentación y procesamiento previo al envío del host. Un diagnóstico posterior debe identificar la captura que contiene realmente el marcador y separar espera del compositor, pacing, encode y presentación de Windows. El candidato zero-copy merece cribado con Enshrouded a 30 y 60 FPS, manteniendo resolución y color, antes de decidir integración. Aún no cumple la latencia de SPEC.
+
+Registros privados en %TEMP%/po-link-h1-t4-latency-trace y /tmp/po-link-h1-t4-latency-trace-ANTWMP. Restaurados monitor eDP-1, DPMS, workspaces ocupados y cinco hashes de configuración; sin errores Hyprland ni servidor Gliff activo. El perfil performance ya estaba seleccionado por el usuario. No se instaló ni sustituyó ningún binario.

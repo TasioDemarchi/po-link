@@ -60,7 +60,12 @@ function Restore-GameFocus {
         }
     }
     [uint32]$verifiedId = 0
-    [void][T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::GetForegroundWindow(), [ref]$verifiedId)
+    $focusDeadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [void][T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::GetForegroundWindow(), [ref]$verifiedId)
+        if ($verifiedId -eq $GameProcessId) { break }
+        Start-Sleep -Milliseconds 50
+    } while ($focusDeadline.ElapsedMilliseconds -lt 1500)
     if ($verifiedId -ne $GameProcessId) { throw 'The game could not regain foreground focus.' }
     Write-Output "Game foreground verified at $([DateTimeOffset]::UtcNow.ToString('o'))"
 }
@@ -95,6 +100,9 @@ try {
     Write-Output "Sample ${Sample}: $($rows.Count) frames; raw data in $folder"
 }
 finally {
-    if ($null -ne $capture -and -not $capture.HasExited) { Stop-Process -Id $capture.Id }
+    if ($null -ne $capture -and -not $capture.HasExited) {
+        try { Stop-Process -Id $capture.Id -ErrorAction Stop }
+        catch { Write-Warning "Could not stop PresentMon; its timed termination remains active. $_" }
+    }
     if ($null -ne $gpu -and -not $gpu.HasExited) { Stop-Process -Id $gpu.Id }
 }

@@ -1,0 +1,33 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -635,4 +635,12 @@
+-            ClientMsg::Key { keycode, pressed } => self.inject(InputCmd::Key {
+-                code: keycode,
+-                pressed,
+-            }),
++            ClientMsg::Key { keycode, pressed } => {
++                if keycode == 57
++                    && pressed
++                    && std::env::var("POLINK_T4_TRACE_INPUT").as_deref() == Ok("1")
++                {
++                    tracing::debug!(keycode, "polink t4 synthetic key received");
++                }
++                self.inject(InputCmd::Key {
++                    code: keycode,
++                    pressed,
++                })
++            }
+@@ -640,0 +649,6 @@
++                if button == 272
++                    && pressed
++                    && std::env::var("POLINK_T4_TRACE_INPUT").as_deref() == Ok("1")
++                {
++                    tracing::debug!(button, "polink t4 synthetic button received");
++                }
+@@ -862 +876,5 @@
+-                tracing::debug!(next_frame_id = self.frame_id, "polink t4 capture delivered");
++                tracing::debug!(
++                    next_frame_id = self.frame_id,
++                    presentation_ns = image.presentation_ns,
++                    "polink t4 capture delivered"
++                );
