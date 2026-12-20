@@ -23,5 +23,6 @@ public partial class App : Application
 
         MainWindow = new MainWindow(preview);
         MainWindow.Show();
+        preview.StartLiveConnection();
     }
 }

@@ -6,6 +6,18 @@ using PoLink.Windows.Network;
 // Run while the isolated T7 host and the real WPF test pairing are active.
 // Do not expose or modify the user's stored credential.
 var credential = LinkCredentialStore.Load() ?? throw new InvalidOperationException("No test link stored.");
+if (args.Length == 3 && args[0] == "--reconnect-from")
+{
+    var stale = credential with { Address = args[1] };
+    var expected = args[2];
+    var recovered = await SecureControl.ReconnectAsync(stale, CancellationToken.None);
+    if (recovered != credential with { Address = expected })
+        throw new InvalidOperationException("Reconnect changed identity or selected the wrong address.");
+    if (LinkCredentialStore.Load() != credential)
+        throw new InvalidOperationException("The network check changed the stored credential.");
+    Console.WriteLine("PASS authenticated rediscovery with unchanged pinned identity and token");
+    return;
+}
 await SecureControl.AuthenticateAsync(credential, CancellationToken.None);
 Console.WriteLine("PASS persisted DPAPI credential and TLS 1.3 authentication");
 

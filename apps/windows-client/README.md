@@ -24,7 +24,7 @@ Iniciar sin argumentos, seleccionar Vincular dispositivo y esperar la búsqueda 
 
 Comprobar el equipo y seleccionar Vincular equipo. En Omarchy, solicitar `pair_prepare` por el socket Unix privado según el README del host, e ingresar la huella SHA-256 y el código de autorización local de 120 s en la aplicación. Seleccionar Autorizar vínculo. El éxito requiere TLS 1.3 con la huella comprobada y el consentimiento válido. La credencial se guarda mediante DPAPI de usuario.
 
-Al reiniciar la aplicación, Comprobar vínculo verifica la credencial persistente y la identidad del host antes de mostrar disponibilidad. En Configuración, Revocar vínculo requiere confirmación, revoca la credencial en Omarchy y elimina el vínculo local. La conexión a una sesión remota corresponde a las siguientes tareas.
+Al reiniciar la aplicación, T8 intenta conectar automáticamente usando el vínculo DPAPI. El inicio muestra Autorizado únicamente tras autenticar con TLS 1.3. Si la dirección anterior falla, busca otros anuncios LAN y solo guarda una nueva IP después de comprobar la misma huella y token. Mientras el inicio está autorizado, repite la comprobación cada cinco segundos. Si falla la reconexión, permite reintentar en un clic. Cancelar detiene el intento en curso. En Configuración, Revocar vínculo requiere confirmación, localiza al host autorizado, revoca la credencial y elimina el vínculo local. La conexión se refiere al control V1; video y entradas se integran en H3.
 
 ## Explorar las pantallas
 

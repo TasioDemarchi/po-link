@@ -30,12 +30,55 @@ internal static class SecureControl
     public static Task AuthenticateAsync(LinkCredential credential, CancellationToken cancellationToken) =>
         SendAsync(credential, new { version = 1, type = "authenticate", client_token = credential.ClientToken }, "authenticated", cancellationToken);
 
+    // An announcement only supplies an address. Every candidate must pass the
+    // existing pinned TLS identity and token checks before it can be remembered.
+    public static async Task<LinkCredential> ReconnectAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await AuthenticateAsync(credential, cancellationToken);
+            return credential;
+        }
+        catch (Exception original) when (CanTryAnotherAddress(original, cancellationToken))
+        {
+            using var search = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            search.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                var hosts = await LanDiscovery.DiscoverAsync(search.Token);
+                foreach (var host in hosts.Where(host => host.Address.ToString() != credential.Address))
+                {
+                    var candidate = credential with { Address = host.Address.ToString() };
+                    try
+                    {
+                        await AuthenticateAsync(candidate, search.Token);
+                        return candidate;
+                    }
+                    catch (Exception error) when (CanTryAnotherAddress(error, search.Token) || error is InvalidDataException)
+                    {
+                        // A different or unreachable host cannot replace the link.
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
+
+    private static bool CanTryAnotherAddress(Exception error, CancellationToken token) =>
+        !token.IsCancellationRequested &&
+        (error is SocketException or OperationCanceledException or AuthenticationException ||
+         error is IOException && error is not SecureControlException && error is not InvalidDataException);
+
     public static Task RevokeAsync(LinkCredential credential, CancellationToken cancellationToken) =>
         SendAsync(credential, new { version = 1, type = "revoke", client_token = credential.ClientToken }, "revoked", cancellationToken);
 
     private static async Task SendAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
     {
-        var address = LanDiscovery.ParseLanAddress(credential.Address);
+        System.Net.IPAddress address;
+        try { address = LanDiscovery.ParseLanAddress(credential.Address); }
+        catch (InvalidDataException error) { throw new LanUnavailableException(error); }
         var expectedPin = Convert.FromHexString(credential.HostFingerprint);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
@@ -123,3 +166,5 @@ internal sealed class SecureControlException(string message, bool unauthorized) 
 {
     public bool Unauthorized { get; } = unauthorized;
 }
+
+internal sealed class LanUnavailableException(Exception inner) : IOException("La dirección guardada no está en una LAN conectada.", inner);

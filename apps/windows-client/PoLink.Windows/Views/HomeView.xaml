@@ -15,16 +15,16 @@
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Available}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0"/><controls:StatusBadge Text="Disponible" Tone="Success" VerticalAlignment="Center"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0"/><controls:StatusBadge Text="{Binding AvailableLabel}" Tone="Success" VerticalAlignment="Center"/></StackPanel>
                             <TextBlock Text="{Binding NetworkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource SelectedCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Connecting}">
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Conectando" Tone="Primary"/></StackPanel><TextBlock Text="Negociando sesión segura en LAN..." Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                            <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Conectando" Tone="Primary"/></StackPanel><TextBlock Text="{Binding ConnectingLabel}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
                             <Button Grid.Column="1" Content="Cancelar" Command="{Binding CancelConnection}" VerticalAlignment="Center"/>
                         </Grid>
                         <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Conectando con Omarchy"/>
@@ -33,17 +33,17 @@
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Unavailable}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="No disponible"/></StackPanel><TextBlock Text="{Binding UnavailableDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource ErrorCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Error de enlace" Tone="Error"/></StackPanel><TextBlock Text="{Binding ErrorDescription}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Error de enlace" Tone="Error"/></StackPanel><TextBlock Text="{Binding ErrorDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
-                    <StackPanel><TextBlock Text="No hay dispositivos vinculados" Style="{StaticResource Title}"/><TextBlock Text="Vinculá tu notebook Omarchy en la misma red local (LAN) para iniciar una sesión remota." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
+                    <StackPanel><TextBlock Text="No hay dispositivos vinculados" Style="{StaticResource Title}"/><TextBlock Text="{Binding EmptyDescription}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
                 </Border>
             </Grid>
         </ScrollViewer>
