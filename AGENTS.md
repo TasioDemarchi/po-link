@@ -13,6 +13,8 @@ Antes de modificar, comprobar SO, git status --short, git rev-parse HEAD y versi
 ## Trabajo entre equipos
 Una sesión activa de implementación por vez; tareas Linux en Omarchy, Windows en PC gamer, Ambos requieren evidencia de los dos. Antes de cambiar equipo, validar cambios, actualizar TASKS con evidencia y estado, pedir autorización para commit/push. En el otro equipo comprobar árbol limpio y sincronizar (git pull --ff-only) tras autorización; no sobrescribir cambios ni hacer force push. Si hay cambios sin sincronizar, detener y resolver con usuario. Registrar commit/versión de ambos binarios en pruebas conjuntas; no marcar completada una prueba de otro SO sin evidencia. Mantener documentos y contratos sincronizados. No almacenar secretos ni capturas sensibles en Git.
 
+Automatizar por SSH todas las operaciones autorizadas que sea posible ejecutar en la otra PC o notebook, incluidas las verificaciones, compilaciones y pruebas nativas. Pedir intervención manual solo cuando sea técnicamente necesaria, por ejemplo por acceso físico o privilegios interactivos. Mantener las comprobaciones de identidad SSH y las autorizaciones de sincronización y cambios requeridas por estas instrucciones.
+
 ## Ejecución de Codex
 - Ejecutar una tarea por defecto; varias solo si usuario autoriza rango o hito completo.
 - Respetar alcance y aceptación; validar antes de marcar completada; actualizar TASKS con progreso real, evidencia, bloqueos y referencia Git inicial de cada hito si disponible.

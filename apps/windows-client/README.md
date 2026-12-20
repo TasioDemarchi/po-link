@@ -1,6 +1,6 @@
 # Cliente Windows de po-link
 
-Cliente nativo WPF con descubrimiento y comprobación de disponibilidad LAN de H2/T6. Conserva las pantallas simuladas aprobadas de H5/T17 como escenarios de previsualización. La identidad del host descubierto queda pendiente de verificación y la vinculación corresponde a T7.
+Cliente nativo WPF con descubrimiento y comprobación de disponibilidad LAN de H2/T6 y vinculación autenticada TLS 1.3 de T7. Conserva las pantallas simuladas aprobadas de H5/T17 como escenarios de previsualización.
 
 ## Compilar y ejecutar
 
@@ -19,6 +19,12 @@ Si el SDK ya está disponible en PATH, se puede usar `dotnet` directamente. El p
 ## Descubrir un host T6
 
 Iniciar sin argumentos, seleccionar Vincular dispositivo y esperar la búsqueda automática. Los resultados se identifican por IP y versión del servicio. Comprobar equipo consulta `hello` V1 por TCP. Si el host no aparece, elegir Ingresar IP manual y Buscar equipo. El host requiere escucha LAN explícita según las instrucciones del [servicio Linux](../linux-host/README.md).
+
+## Vincular y revocar T7
+
+Comprobar el equipo y seleccionar Vincular equipo. En Omarchy, solicitar `pair_prepare` por el socket Unix privado según el README del host, e ingresar la huella SHA-256 y el código de autorización local de 120 s en la aplicación. Seleccionar Autorizar vínculo. El éxito requiere TLS 1.3 con la huella comprobada y el consentimiento válido. La credencial se guarda mediante DPAPI de usuario.
+
+Al reiniciar la aplicación, Comprobar vínculo verifica la credencial persistente y la identidad del host antes de mostrar disponibilidad. En Configuración, Revocar vínculo requiere confirmación, revoca la credencial en Omarchy y elimina el vínculo local. La conexión a una sesión remota corresponde a las siguientes tareas.
 
 ## Explorar las pantallas
 

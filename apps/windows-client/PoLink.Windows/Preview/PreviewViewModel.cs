@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.IO;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
 using PoLink.Windows.Network;
 using System.Net;
 using System.Windows.Input;
@@ -10,18 +12,23 @@ namespace PoLink.Windows.Preview;
 
 public enum PreviewScreen { Home, Pair, Settings, Session }
 public enum HomeState { Available, Connecting, Unavailable, Error, Empty }
-public enum PairState { Discovery, Manual, Waiting, Error, Linked, Empty }
+public enum PairState { Discovery, Manual, Authorization, Waiting, Error, Linked, Empty }
 public enum SessionState { Active, Reconnecting, Error }
 public enum OverlayMode { Hidden, Basic, Detailed }
 public enum SessionLayout { Wide, Vertical }
 
-/// <summary>In-memory visual scenarios. This type has no host, protocol or persistence dependency.</summary>
+/// <summary>WPF navigation for the LAN client and the explicit visual preview scenarios.</summary>
 public sealed class PreviewViewModel : INotifyPropertyChanged
 {
     private readonly DispatcherTimer timer = new();
     private Action? pendingTransition;
     private bool linked = true;
     private CancellationTokenSource? networkOperation;
+    private LinkCredential? credential;
+    private string? confirmedAddress;
+    public string PairFingerprint { get; set; } = "";
+    public string PairCode { get; set; } = "";
+    public string LinkStatus { get; private set; } = "";
     public bool IsPreview { get; private set; } = true;
     public bool IsLive => !IsPreview;
     public string LanStatus { get; private set; } = "";
@@ -34,6 +41,10 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     }
     public bool CanProbe => networkOperation is null;
     public bool CanConfirmHost => CanProbe && SelectedHost is not null;
+    public bool CanAuthorize => CanProbe && credential is null && SelectedHost?.Address.ToString() == confirmedAddress && confirmedAddress is not null;
+    public bool CanStartPair => IsPreview || (credential is null && CanProbe);
+    public bool CanManageLink => IsPreview || (credential is not null && CanProbe);
+    public string ConnectLabel => IsPreview ? "Conectar" : "Comprobar vínculo";
     public string LanLabel => IsPreview ? "Solo red local (LAN) · Demo" : "Solo red local (LAN)";
     private bool autoConnect = true;
     private string address = "192.168.1.42";
@@ -50,10 +61,12 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public string DeviceName => "Omarchy";
     public string Fingerprint => "4F:9A:2C:8E";
     public string FullFingerprint => "4F:9A:2C:8E:11:B7";
-    public string NetworkDescription => $"Ethernet · {Address}";
+    public string NetworkDescription => IsPreview ? $"Ethernet · {Address}" : $"{credential?.Address} · TLS 1.3";
     public string IdentityDescription => $"{Address} · Huella {Fingerprint}";
-    public string LinkDescription => linked ? $"Huella {Fingerprint} · Vinculado" : "Sin dispositivo vinculado";
-    public string ErrorDescription => $"Tiempo de espera agotado al iniciar sesión ({Address}).";
+    public string LinkDescription => IsPreview ? (linked ? $"Huella {Fingerprint} · Vinculado" : "Sin dispositivo vinculado") : credential is null ? "Sin vínculo guardado" : $"{credential.Address} · {(linked ? "Verificado" : "Pendiente de comprobar")}";
+    public string ErrorDescription => IsPreview ? $"Tiempo de espera agotado al iniciar sesión ({Address})." : LinkStatus;
+    public string UnavailableDescription => IsPreview ? "Sin respuesta en la red local" : LinkStatus;
+    public string RevokeDescription => IsPreview ? "¿Revocar el vínculo con Omarchy? Si hay una sesión activa, se cerrará de forma segura. (Vista simulada)" : "¿Revocar el vínculo con Omarchy? Será necesario autorizarlo nuevamente desde la notebook.";
     public string SessionErrorDescription => $"Se perdió la conexión simulada con Omarchy ({Address}). No se envían entradas hasta reconectar.";
     public bool IsLinked => linked;
     public bool OverlayHidden => Overlay == OverlayMode.Hidden;
@@ -95,6 +108,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         ChangeOverlay = new PreviewCommand(parameter => { Overlay = Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true); Notify(); });
         Revoke = new PreviewCommand(parameter =>
         {
+            if (IsLive && parameter?.ToString() == "Confirm") { _ = RunLinkActionAsync(true); return; }
             if (parameter?.ToString() == "Confirm") { linked = false; ShowRevoke = false; NavigateTo(PreviewScreen.Home); }
             else ShowRevoke = parameter?.ToString() == "Ask";
         });
@@ -108,6 +122,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         linked = false;
         address = "";
         Home = HomeState.Empty;
+        try
+        {
+            credential = LinkCredentialStore.Load();
+            if (credential is not null)
+            {
+                Home = HomeState.Unavailable;
+                LinkStatus = "Vínculo guardado. Comprobá la identidad y autorización.";
+            }
+        }
+        catch (Exception error) when (error is IOException or CryptographicException or System.Text.Json.JsonException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Home = HomeState.Error;
+            LinkStatus = "No se pudo leer el vínculo guardado.";
+        }
     }
 
     public void CancelNetwork()
@@ -170,8 +198,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         timer.Stop();
         pendingTransition = null;
         CancelNetwork();
-        if (IsLive && screen is PreviewScreen.Settings or PreviewScreen.Session) return;
-        if (screen == PreviewScreen.Home) Home = linked ? HomeState.Available : HomeState.Empty;
+        if (IsLive && (screen == PreviewScreen.Session || screen == PreviewScreen.Pair && credential is not null)) return;
+        if (screen == PreviewScreen.Home) Home = linked ? HomeState.Available : credential is not null ? HomeState.Unavailable : HomeState.Empty;
         if (screen == PreviewScreen.Pair) Pair = PairState.Discovery;
         if (screen == PreviewScreen.Settings) ShowRevoke = false;
         if (screen == PreviewScreen.Session) Session = SessionState.Active;
@@ -184,6 +212,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void BeginConnection()
     {
+        if (IsLive && credential is not null) { _ = RunLinkActionAsync(false); return; }
         if (!linked) { NavigateTo(PreviewScreen.Pair); return; }
         Home = HomeState.Connecting;
         Notify();
@@ -216,8 +245,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         CancelNetwork();
         if (action == "Cancel") { NavigateTo(PreviewScreen.Home); return; }
+        if (action == "Finish") { NavigateTo(PreviewScreen.Home); return; }
+        if (action == "Authorize" && CanAuthorize)
+        {
+            PairFingerprint = "";
+            PairCode = "";
+            Pair = PairState.Authorization;
+            LanStatus = "Ingresá la huella y el código de autorización que muestra Omarchy localmente.";
+            Notify();
+            return;
+        }
+        if (action == "Pair") { await RunPairAsync(); return; }
         if (action == "Manual")
         {
+            confirmedAddress = null;
             Pair = PairState.Manual;
             LanStatus = "";
             Notify();
@@ -228,7 +269,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         networkOperation = operation;
         Pair = action == "Search" ? PairState.Manual : PairState.Discovery;
         LanStatus = action == "Discovery" ? "Buscando equipos en LAN…" : "Comprobando disponibilidad…";
-        if (action == "Discovery") { Hosts = []; SelectedHost = null; }
+        if (action == "Discovery") { Hosts = []; SelectedHost = null; confirmedAddress = null; }
         Notify();
         try
         {
@@ -248,7 +289,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                 Hosts = [host];
                 SelectedHost = host;
                 Pair = PairState.Discovery;
-                LanStatus = "Host disponible. Identidad pendiente de verificar. Vinculación aún no disponible.";
+                confirmedAddress = host.Address.ToString();
+                LanStatus = "Host disponible. Identidad pendiente de verificar.";
             }
         }
         catch (Exception error) when (error is InvalidDataException or IOException or SocketException or OperationCanceledException or System.Net.NetworkInformation.NetworkInformationException)
@@ -267,6 +309,102 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             operation.Dispose();
         }
     }
+
+    private async Task RunPairAsync()
+    {
+        if (credential is not null || confirmedAddress is null) return;
+        var operation = new CancellationTokenSource();
+        networkOperation = operation;
+        var saved = false;
+        LanStatus = "Estableciendo canal seguro…";
+        Notify();
+        try
+        {
+            var code = SecureControl.NormalizePairCode(PairCode);
+            var candidate = SecureControl.CreateCredential(confirmedAddress, PairFingerprint);
+            // Persist before sending so that loss of the success response can be resolved by authentication.
+            LinkCredentialStore.Save(candidate);
+            credential = candidate;
+            saved = true;
+            await SecureControl.PairAsync(candidate, code, operation.Token);
+            if (networkOperation != operation) return;
+            linked = true;
+            Pair = PairState.Linked;
+            LanStatus = "Omarchy verificado y autorizado.";
+            LinkStatus = "Vínculo verificado por TLS 1.3.";
+        }
+        catch (Exception error) when (IsControlError(error))
+        {
+            if (saved && error is SecureControlException or AuthenticationException)
+            {
+                try { LinkCredentialStore.Delete(); credential = null; }
+                catch (Exception cleanup) when (IsControlError(cleanup)) { LinkStatus = "No se pudo retirar la credencial local."; }
+            }
+            if (networkOperation != operation) return;
+            LanStatus = ControlErrorMessage(error);
+            if (credential is not null)
+            {
+                LinkStatus = "Resultado incierto. Comprobá el vínculo guardado desde el inicio.";
+                LanStatus = LinkStatus;
+            }
+        }
+        finally { PairCode = ""; FinishOperation(operation); }
+    }
+
+    private async Task RunLinkActionAsync(bool revoke)
+    {
+        if (credential is null || networkOperation is not null) return;
+        var operation = new CancellationTokenSource();
+        networkOperation = operation;
+        linked = false;
+        if (!revoke) Home = HomeState.Connecting;
+        LinkStatus = revoke ? "Revocando vínculo…" : "Comprobando vínculo…";
+        Notify();
+        try
+        {
+            if (revoke) await SecureControl.RevokeAsync(credential, operation.Token);
+            else await SecureControl.AuthenticateAsync(credential, operation.Token);
+            if (networkOperation != operation) return;
+            if (revoke) { ForgetLink(); NavigateTo(PreviewScreen.Home); }
+            else { linked = true; Home = HomeState.Available; LinkStatus = "Vínculo verificado por TLS 1.3."; }
+        }
+        catch (SecureControlException error) when (error.Unauthorized)
+        {
+            if (networkOperation != operation) return;
+            try { ForgetLink(); Home = HomeState.Empty; NavigateTo(PreviewScreen.Home); }
+            catch (Exception cleanup) when (IsControlError(cleanup)) { Home = HomeState.Error; LinkStatus = "No se pudo retirar la credencial local."; }
+        }
+        catch (Exception error) when (IsControlError(error))
+        {
+            if (networkOperation != operation) return;
+            Home = HomeState.Error;
+            LinkStatus = ControlErrorMessage(error);
+        }
+        finally { FinishOperation(operation); }
+    }
+
+    private void ForgetLink()
+    {
+        LinkCredentialStore.Delete();
+        credential = null;
+        linked = false;
+        ShowRevoke = false;
+    }
+
+    private void FinishOperation(CancellationTokenSource operation)
+    {
+        if (networkOperation == operation) { networkOperation = null; Notify(); }
+        operation.Dispose();
+    }
+
+    private static bool IsControlError(Exception error) => error is IOException or InvalidDataException or SocketException or AuthenticationException or CryptographicException or OperationCanceledException or UnauthorizedAccessException or System.Net.NetworkInformation.NetworkInformationException;
+
+    private static string ControlErrorMessage(Exception error) => error switch
+    {
+        SecureControlException or InvalidDataException => error.Message,
+        AuthenticationException => "Identidad TLS incompatible. Verificá la huella local de Omarchy.",
+        _ => "No se completó la operación segura. Verificá la red y el host."
+    };
 
     private void Schedule(Action transition, int milliseconds)
     {

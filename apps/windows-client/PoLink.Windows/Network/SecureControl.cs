@@ -1,0 +1,125 @@
+using System.IO;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+
+namespace PoLink.Windows.Network;
+
+internal static class SecureControl
+{
+    public const int Port = 48127;
+
+    public static LinkCredential CreateCredential(string address, string fingerprint)
+    {
+        var target = LanDiscovery.ParseLanAddress(address);
+        var pin = NormalizeHex(fingerprint, 64, "La huella SHA-256 debe tener 64 dígitos hexadecimales.");
+        return new LinkCredential(target.ToString(), pin, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+    }
+
+    public static Task PairAsync(LinkCredential credential, string code, CancellationToken cancellationToken)
+    {
+        var normalized = NormalizePairCode(code);
+        return SendAsync(credential, new { version = 1, type = "pair", client_token = credential.ClientToken, pair_code = normalized }, "paired", cancellationToken);
+    }
+
+    public static string NormalizePairCode(string code) => NormalizeHex(code, 32, "El código de autorización debe tener 32 dígitos hexadecimales.");
+
+    public static Task AuthenticateAsync(LinkCredential credential, CancellationToken cancellationToken) =>
+        SendAsync(credential, new { version = 1, type = "authenticate", client_token = credential.ClientToken }, "authenticated", cancellationToken);
+
+    public static Task RevokeAsync(LinkCredential credential, CancellationToken cancellationToken) =>
+        SendAsync(credential, new { version = 1, type = "revoke", client_token = credential.ClientToken }, "revoked", cancellationToken);
+
+    private static async Task SendAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
+    {
+        var address = LanDiscovery.ParseLanAddress(credential.Address);
+        var expectedPin = Convert.FromHexString(credential.HostFingerprint);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync(address, Port, timeout.Token);
+        using var tls = new SslStream(client.GetStream(), false, (_, certificate, _, errors) =>
+        {
+            if (certificate is not X509Certificate2 peer ||
+                (errors & (SslPolicyErrors.RemoteCertificateNotAvailable | SslPolicyErrors.RemoteCertificateNameMismatch)) != 0 ||
+                DateTime.UtcNow < peer.NotBefore.ToUniversalTime() || DateTime.UtcNow > peer.NotAfter.ToUniversalTime())
+                return false;
+            return CryptographicOperations.FixedTimeEquals(peer.GetCertHash(HashAlgorithmName.SHA256), expectedPin);
+        });
+        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "po-link-host",
+            EnabledSslProtocols = SslProtocols.Tls13,
+            CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+        }, timeout.Token);
+        if (!tls.IsAuthenticated || !tls.IsEncrypted || tls.SslProtocol != SslProtocols.Tls13)
+            throw new AuthenticationException("No se estableció un canal TLS 1.3 autenticado.");
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(request);
+        try { await tls.WriteAsync(payload, timeout.Token); }
+        finally { CryptographicOperations.ZeroMemory(payload); }
+        await tls.WriteAsync(new byte[] { (byte)'\n' }, timeout.Token);
+        await tls.FlushAsync(timeout.Token);
+
+        using var response = new MemoryStream();
+        var buffer = new byte[1];
+        while (response.Length <= 4096 && await tls.ReadAsync(buffer, timeout.Token) != 0)
+        {
+            if (buffer[0] == (byte)'\n')
+            {
+                ValidateResponse(response.ToArray(), expectedType);
+                return;
+            }
+            response.WriteByte(buffer[0]);
+        }
+        throw new InvalidDataException("Respuesta de control incompleta o demasiado extensa.");
+    }
+
+    private static void ValidateResponse(byte[] response, string expectedType)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(response);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                root.EnumerateObject().GroupBy(property => property.Name).Any(group => group.Count() != 1) ||
+                root.GetProperty("version").GetUInt32() != 1)
+                throw new InvalidDataException("Versión de control incompatible.");
+            var type = root.GetProperty("type").GetString();
+            if (type == expectedType && root.EnumerateObject().Count() == 2) return;
+            if (type == "error" && root.EnumerateObject().Count() == 3)
+            {
+                var code = root.GetProperty("code").GetString();
+                throw new SecureControlException(code switch
+                {
+                    "unauthorized" => "Credencial no autorizada o revocada.",
+                    "pairing_denied" => "Código de autorización inválido o vencido.",
+                    "already_linked" => "El host ya tiene un vínculo activo.",
+                    _ => "El host rechazó la solicitud de control."
+                }, code == "unauthorized");
+            }
+            throw new InvalidDataException("Respuesta de control inesperada.");
+        }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException("Respuesta de control inválida.", error);
+        }
+    }
+
+    private static string NormalizeHex(string input, int length, string error)
+    {
+        var normalized = input.Replace(":", "", StringComparison.Ordinal).Trim();
+        if (normalized.Length != length || !normalized.All(Uri.IsHexDigit))
+            throw new InvalidDataException(error);
+        return normalized.ToUpperInvariant();
+    }
+}
+
+internal sealed class SecureControlException(string message, bool unauthorized) : IOException(message)
+{
+    public bool Unauthorized { get; } = unauthorized;
+}

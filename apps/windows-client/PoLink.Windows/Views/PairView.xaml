@@ -60,12 +60,24 @@
                     <ListBox ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" DisplayMemberPath="Description"
                              Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Outline}" MaxHeight="100"/>
                     <Button Content="Comprobar equipo" Command="{Binding PairAction}" CommandParameter="Request" IsEnabled="{Binding CanConfirmHost}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                    <Button Content="Vincular equipo" Command="{Binding PairAction}" CommandParameter="Authorize" IsEnabled="{Binding CanAuthorize}" Margin="0,8,0,0"/>
                     <Button Content="¿No aparece? Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,8,0,0"/>
                 </StackPanel>
                 <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Manual}">
                     <TextBlock Text="Dirección IPv4 en LAN" Margin="0,0,0,4"/>
                     <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Dirección IP en LAN"/>
                     <Button Content="Buscar equipo" Command="{Binding PairAction}" CommandParameter="Search" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                </StackPanel>
+                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Authorization}">
+                    <TextBlock Text="Huella SHA-256 del host" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding PairFingerprint, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Huella SHA-256 del host" IsEnabled="{Binding CanProbe}"/>
+                    <TextBlock Text="Código de autorización local" Margin="0,8,0,4"/>
+                    <PasswordBox x:Name="PairCodeInput" Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" Padding="8" AutomationProperties.Name="Código de autorización local" PasswordChanged="OnPairCodeChanged" IsVisibleChanged="OnPairCodeVisibilityChanged" IsEnabled="{Binding CanProbe}"/>
+                    <Button Content="Autorizar vínculo" Command="{Binding PairAction}" CommandParameter="Pair" Click="OnAuthorizeClick" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                </StackPanel>
+                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Linked}">
+                    <Border Style="{StaticResource SuccessCard}"><TextBlock Text="Vínculo seguro establecido" Foreground="{StaticResource Success}" TextWrapping="Wrap"/></Border>
+                    <Button Content="Ir al inicio" Command="{Binding PairAction}" CommandParameter="Finish" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
                 </StackPanel>
             </StackPanel>
             <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0">

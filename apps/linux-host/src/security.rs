@@ -1,0 +1,459 @@
+use crate::{exchange, lan::LanAddress, protocol, IO_TIMEOUT, STOP};
+use ring::{
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
+use rustls::{
+    pki_types::{CertificateDer, PrivatePkcs8KeyDer},
+    ServerConfig, ServerConnection, StreamOwned,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawFd,
+    },
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{atomic::Ordering, Arc},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+
+const PORT: u16 = 48127;
+const CONSENT_LIFETIME: Duration = Duration::from_secs(120);
+
+fn failure() -> io::Error {
+    io::Error::other("secure identity operation failed")
+}
+
+fn random<const N: usize>() -> io::Result<[u8; N]> {
+    let mut value = [0; N];
+    SystemRandom::new()
+        .fill(&mut value)
+        .map_err(|_| failure())?;
+    Ok(value)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
+}
+
+fn decode<const N: usize>(input: &str) -> Option<[u8; N]> {
+    if input.len() != N * 2 || !input.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut output = [0; N];
+    for (index, byte) in output.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&input[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(output)
+}
+
+fn hash(data: &[u8]) -> [u8; 32] {
+    digest::digest(&digest::SHA256, data)
+        .as_ref()
+        .try_into()
+        .expect("SHA-256 length")
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Identity {
+    certificate: Vec<u8>,
+    private_key: Vec<u8>,
+    client_digest: Option<[u8; 32]>,
+}
+
+struct Store {
+    directory: PathBuf,
+    _lock: File,
+}
+
+impl Store {
+    fn open(directory: PathBuf) -> io::Result<Self> {
+        let meta = fs::symlink_metadata(&directory)?;
+        if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "identity directory must be private and owned by the current user",
+            ));
+        }
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(directory.join("state.lock"))?;
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            directory,
+            _lock: lock,
+        })
+    }
+
+    fn crypt(operation: &str, data: &[u8]) -> io::Result<Vec<u8>> {
+        let mut process = Command::new("systemd-creds")
+            .args([operation, "--user", "--name=po-link-identity", "-", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let write = process.stdin.take().ok_or_else(failure)?.write_all(data);
+        let result = process.wait_with_output()?;
+        write?;
+        if !result.status.success() {
+            return Err(failure());
+        }
+        Ok(result.stdout)
+    }
+
+    fn load(&self) -> io::Result<Identity> {
+        let path = self.directory.join("identity.cred");
+        match fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                if !meta.is_file()
+                    || meta.uid() != unsafe { libc::geteuid() }
+                    || meta.mode() & 0o077 != 0
+                {
+                    return Err(failure());
+                }
+                let encrypted = fs::read(path)?;
+                let plaintext = Self::crypt("decrypt", &encrypted)?;
+                serde_json::from_slice(&plaintext).map_err(|_| failure())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let rcgen::CertifiedKey { cert, signing_key } =
+                    rcgen::generate_simple_self_signed(vec!["po-link-host".into()])
+                        .map_err(|_| failure())?;
+                let identity = Identity {
+                    certificate: cert.der().to_vec(),
+                    private_key: signing_key.serialize_der(),
+                    client_digest: None,
+                };
+                self.save(&identity)?;
+                Ok(identity)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn save(&self, identity: &Identity) -> io::Result<()> {
+        let plaintext = serde_json::to_vec(identity).map_err(|_| failure())?;
+        let ciphertext = Self::crypt("encrypt", &plaintext)?;
+        let temporary = self
+            .directory
+            .join(format!("identity-{}.tmp", hex(&random::<16>()?)));
+        let result = (|| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temporary)?;
+            file.write_all(&ciphertext)?;
+            file.sync_all()?;
+            fs::rename(&temporary, self.directory.join("identity.cred"))?;
+            // The rename commits the new authorization state for this process and future readers.
+            if File::open(&self.directory)
+                .and_then(|dir| dir.sync_all())
+                .is_err()
+            {
+                eprintln!("identity directory sync failed");
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
+        result
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalRequest {
+    version: u32,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecureRequest {
+    version: u32,
+    #[serde(rename = "type")]
+    kind: String,
+    client_token: Option<String>,
+    pair_code: Option<String>,
+}
+
+struct Consent {
+    digest: [u8; 32],
+    expires: Instant,
+}
+
+impl Consent {
+    fn authorizes(&self, code: &[u8; 16]) -> bool {
+        Instant::now() < self.expires && bool::from(self.digest.ct_eq(&hash(code)))
+    }
+}
+
+pub struct Security {
+    store: Store,
+    identity: Identity,
+    consent: Option<Consent>,
+    config: Arc<ServerConfig>,
+    listener: TcpListener,
+    scope: LanAddress,
+}
+
+impl Security {
+    pub fn bind(scope: LanAddress, directory: PathBuf) -> io::Result<Self> {
+        let store = Store::open(directory)?;
+        let identity = store.load()?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|_| failure())?
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(identity.certificate.clone())],
+                PrivatePkcs8KeyDer::from(identity.private_key.clone()).into(),
+            )
+            .map_err(|_| failure())?;
+        config.send_tls13_tickets = 0;
+        let listener = TcpListener::bind((scope.address(), PORT))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            store,
+            identity,
+            consent: None,
+            config: Arc::new(config),
+            listener,
+            scope,
+        })
+    }
+
+    pub fn local(&mut self, data: &[u8]) -> Value {
+        let Ok(request) = serde_json::from_slice::<LocalRequest>(data) else {
+            return protocol::error("invalid_request");
+        };
+        if request.version != 1 {
+            return protocol::error("unsupported_version");
+        }
+        match request.kind.as_str() {
+            "pair_prepare" if self.identity.client_digest.is_some() => {
+                protocol::error("already_linked")
+            }
+            "pair_prepare" => match random::<16>() {
+                Ok(code) => {
+                    self.consent = Some(Consent {
+                        digest: hash(&code),
+                        expires: Instant::now() + CONSENT_LIFETIME,
+                    });
+                    json!({"version":1,"type":"pair_prepared","fingerprint":hex(&hash(&self.identity.certificate)),"pair_code":hex(&code),"expires_in":CONSENT_LIFETIME.as_secs()})
+                }
+                Err(_) => protocol::error("storage_error"),
+            },
+            "pair_status" => {
+                json!({"version":1,"type":"pair_status","fingerprint":hex(&hash(&self.identity.certificate)),"linked":self.identity.client_digest.is_some()})
+            }
+            "pair_revoke" => self.revoke(),
+            _ => protocol::handle(data),
+        }
+    }
+
+    fn change_digest(&mut self, digest: Option<[u8; 32]>) -> io::Result<()> {
+        let previous = self.identity.client_digest;
+        self.identity.client_digest = digest;
+        if let Err(error) = self.store.save(&self.identity) {
+            self.identity.client_digest = previous;
+            return Err(error);
+        }
+        self.consent = None;
+        Ok(())
+    }
+
+    fn revoke(&mut self) -> Value {
+        match self.change_digest(None) {
+            Ok(()) => json!({"version":1,"type":"revoked"}),
+            Err(_) => protocol::error("storage_error"),
+        }
+    }
+
+    fn remote(&mut self, data: &[u8]) -> Value {
+        let Ok(request) = serde_json::from_slice::<SecureRequest>(data) else {
+            return protocol::error("invalid_request");
+        };
+        if request.version != 1 {
+            return protocol::error("unsupported_version");
+        }
+        if !matches!(request.kind.as_str(), "pair" | "authenticate" | "revoke") {
+            return protocol::error("unsupported_type");
+        }
+        let Some(token) = request.client_token.as_deref().and_then(decode::<32>) else {
+            return protocol::error(if request.kind == "pair" {
+                "invalid_request"
+            } else {
+                "unauthorized"
+            });
+        };
+        let digest = hash(&token);
+        if request.kind == "pair" {
+            if self.identity.client_digest.is_some() {
+                return protocol::error("already_linked");
+            }
+            let Some(code) = request.pair_code.as_deref().and_then(decode::<16>) else {
+                return protocol::error("pairing_denied");
+            };
+            let authorized = self
+                .consent
+                .as_ref()
+                .is_some_and(|consent| consent.authorizes(&code));
+            if !authorized {
+                return protocol::error("pairing_denied");
+            }
+            return match self.change_digest(Some(digest)) {
+                Ok(()) => json!({"version":1,"type":"paired"}),
+                Err(_) => protocol::error("storage_error"),
+            };
+        }
+        if request.pair_code.is_some() {
+            return protocol::error("invalid_request");
+        }
+        if !self
+            .identity
+            .client_digest
+            .is_some_and(|expected| bool::from(expected.ct_eq(&digest)))
+        {
+            return protocol::error("unauthorized");
+        }
+        if request.kind == "revoke" {
+            self.revoke()
+        } else {
+            json!({"version":1,"type":"authenticated"})
+        }
+    }
+
+    pub fn poll(&mut self) -> io::Result<()> {
+        match self.listener.accept() {
+            Ok((stream, peer)) if self.scope.contains(peer) => {
+                if let Err(error) = self.accept(stream) {
+                    eprintln!("secure connection failed: {:?}", error.kind());
+                }
+            }
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    fn accept(&mut self, stream: TcpStream) -> io::Result<()> {
+        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+        stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        let connection = ServerConnection::new(self.config.clone()).map_err(|_| failure())?;
+        let wire = DeadlineStream {
+            stream,
+            deadline: Instant::now() + Duration::from_secs(4),
+        };
+        let mut tls = StreamOwned::new(connection, wire);
+        exchange(&mut tls, |data| self.remote(data))?;
+        tls.conn.send_close_notify();
+        tls.flush()
+    }
+}
+
+// Bound rustls' internal reads/writes as well as the application framing loop.
+struct DeadlineStream {
+    stream: TcpStream,
+    deadline: Instant,
+}
+impl DeadlineStream {
+    fn check(&self) -> io::Result<()> {
+        if Instant::now() >= self.deadline || STOP.load(Ordering::Relaxed) {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "control deadline",
+            ));
+        }
+        Ok(())
+    }
+}
+impl Read for DeadlineStream {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.read(data)
+    }
+}
+impl Write for DeadlineStream {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.check()?;
+        self.stream.flush()
+    }
+}
+
+pub fn local_command(path: &Path, command: &str) -> io::Result<()> {
+    if !matches!(command, "pair_prepare" | "pair_status" | "pair_revoke") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unknown local command",
+        ));
+    }
+    let mut stream = std::os::unix::net::UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.write_all(format!("{}\n", json!({"version":1,"type":command})).as_bytes())?;
+    let mut response = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(stream), &mut response)?;
+    let value: Value = serde_json::from_str(&response).map_err(|_| failure())?;
+    println!("{value}");
+    if value["type"] == "error" {
+        return Err(io::Error::other("local request rejected"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consent_rejects_wrong_and_expired_codes() {
+        let code = [42; 16];
+        let valid = Consent {
+            digest: hash(&code),
+            expires: Instant::now() + Duration::from_secs(1),
+        };
+        assert!(valid.authorizes(&code));
+        assert!(!valid.authorizes(&[43; 16]));
+        let expired = Consent {
+            digest: hash(&code),
+            expires: Instant::now(),
+        };
+        assert!(!expired.authorizes(&code));
+    }
+
+    #[test]
+    fn credential_encoding_is_exact() {
+        assert_eq!(decode::<2>("ABcd"), Some([0xab, 0xcd]));
+        for invalid in ["abc", "abcd00", "zzzz", "éaa", "a a ", "+a01"] {
+            assert_eq!(decode::<2>(invalid), None);
+        }
+    }
+}

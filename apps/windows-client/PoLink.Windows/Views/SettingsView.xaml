@@ -7,13 +7,13 @@
                 <Button Content="←" Style="{StaticResource GhostButton}" Width="32" Command="{Binding Navigate}" CommandParameter="Home" AutomationProperties.Name="Volver al inicio" ToolTip="Volver al inicio" Margin="0,0,8,0"/>
                 <TextBlock Text="Configuración" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
             </StackPanel>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16" Visibility="{Binding IsPreview, Converter={StaticResource BoolVisibility}}">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,12,0"><TextBlock Text="Conexión automática" Style="{StaticResource Title}"/><TextBlock Text="Conectar con Omarchy al abrir po-link si está disponible en LAN" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding AutoConnect, Mode=TwoWay}" AutomationProperties.Name="Conexión automática" VerticalAlignment="Center"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16" Visibility="{Binding IsPreview, Converter={StaticResource BoolVisibility}}">
                 <StackPanel>
                     <TextBlock Text="Overlay de sesión" Style="{StaticResource Title}"/><TextBlock Text="Indicador discreto y no interactivo sobre el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
                     <UniformGrid Columns="3" AutomationProperties.Name="Preferencia de overlay">
@@ -27,11 +27,11 @@
                 <StackPanel>
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0"><TextBlock Text="Vínculo con Omarchy" Style="{StaticResource Title}"/><TextBlock Text="{Binding LinkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="Revocar vínculo" Style="{StaticResource DangerButton}" Command="{Binding Revoke}" CommandParameter="Ask" IsEnabled="{Binding IsLinked}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Revocar vínculo" Style="{StaticResource DangerButton}" Command="{Binding Revoke}" CommandParameter="Ask" IsEnabled="{Binding CanManageLink}" VerticalAlignment="Center"/>
                     </Grid>
-                    <Border Style="{StaticResource ErrorCard}" Margin="0,12,0,0" Padding="12" Visibility="{Binding ShowRevoke, Converter={StaticResource BoolVisibility}}">
-                        <StackPanel><TextBlock Text="¿Revocar el vínculo con Omarchy? Si hay una sesión activa, se cerrará de forma segura. (Vista simulada)" FontSize="12" TextWrapping="Wrap"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0"><Button Content="Cancelar" Command="{Binding Revoke}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Confirmar revocación" Style="{StaticResource DangerPrimary}" Command="{Binding Revoke}" CommandParameter="Confirm"/></StackPanel>
+                    <TextBlock Text="{Binding LinkStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/><Border Style="{StaticResource ErrorCard}" Margin="0,12,0,0" Padding="12" Visibility="{Binding ShowRevoke, Converter={StaticResource BoolVisibility}}">
+                        <StackPanel><TextBlock Text="{Binding RevokeDescription}" FontSize="12" TextWrapping="Wrap"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0"><Button Content="Cancelar" Command="{Binding Revoke}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Confirmar revocación" Style="{StaticResource DangerPrimary}" Command="{Binding Revoke}" CommandParameter="Confirm" IsEnabled="{Binding CanProbe}"/></StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>

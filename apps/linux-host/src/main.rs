@@ -1,5 +1,6 @@
 mod lan;
 mod protocol;
+mod security;
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -76,13 +77,26 @@ impl Drop for Socket {
     }
 }
 
-fn handle_connection(stream: UnixStream) -> io::Result<()> {
+fn handle_connection(
+    stream: UnixStream,
+    security: Option<&mut security::Security>,
+) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    handle_hello(stream)
+    exchange(stream, |data| match security {
+        Some(state) => state.local(data),
+        None => protocol::handle(data),
+    })
 }
 
-fn handle_hello(mut stream: impl Read + Write) -> io::Result<()> {
+fn handle_hello(stream: impl Read + Write) -> io::Result<()> {
+    exchange(stream, protocol::handle)
+}
+
+fn exchange(
+    mut stream: impl Read + Write,
+    handle: impl FnOnce(&[u8]) -> serde_json::Value,
+) -> io::Result<()> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut request = Vec::new();
     let mut byte = [0];
@@ -95,7 +109,7 @@ fn handle_hello(mut stream: impl Read + Write) -> io::Result<()> {
         }
         match stream.read(&mut byte) {
             Ok(0) => break protocol::error("invalid_request"),
-            Ok(_) if byte[0] == b'\n' => break protocol::handle(&request),
+            Ok(_) if byte[0] == b'\n' => break handle(&request),
             Ok(_) if request.len() == MAX_REQUEST_BYTES => {
                 break protocol::error("request_too_large");
             }
@@ -114,18 +128,29 @@ fn handle_hello(mut stream: impl Read + Write) -> io::Result<()> {
     stream.write_all(b"\n")
 }
 
-fn run(path: PathBuf, lan_address: Option<lan::LanAddress>) -> io::Result<()> {
+fn run(
+    path: PathBuf,
+    lan_address: Option<lan::LanAddress>,
+    state_dir: Option<PathBuf>,
+) -> io::Result<()> {
     install_signal_handlers()?;
     let socket = Socket::bind(path)?;
     let network = lan_address.map(lan::Lan::bind).transpose()?;
+    let mut security = match (lan_address, state_dir) {
+        (Some(scope), Some(directory)) => Some(security::Security::bind(scope, directory)?),
+        _ => None,
+    };
     println!("po-link-host ready (protocol v{})", protocol::VERSION);
     while !STOP.load(Ordering::Relaxed) {
         if let Some(network) = &network {
             network.poll()?;
         }
+        if let Some(security) = &mut security {
+            security.poll()?;
+        }
         match socket.listener.accept() {
             Ok((stream, _)) => {
-                if let Err(error) = handle_connection(stream) {
+                if let Err(error) = handle_connection(stream, security.as_mut()) {
                     eprintln!("local connection failed: {}", error.kind());
                 }
             }
@@ -141,12 +166,12 @@ fn run(path: PathBuf, lan_address: Option<lan::LanAddress>) -> io::Result<()> {
     Ok(())
 }
 
-fn arguments() -> io::Result<(PathBuf, Option<lan::LanAddress>)> {
+fn run_from_arguments() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let invalid = || {
         io::Error::new(
         io::ErrorKind::InvalidInput,
-        "usage: po-link-host --socket /absolute/private/directory/control.sock [--lan IPv4/prefix]",
+            "usage: po-link-host --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke",
     )
     };
     let flag = args.next().ok_or_else(invalid)?;
@@ -154,23 +179,40 @@ fn arguments() -> io::Result<(PathBuf, Option<lan::LanAddress>)> {
     if flag != "--socket" || !Path::new(&path).is_absolute() {
         return Err(invalid());
     }
-    let network = match args.next() {
-        None => None,
-        Some(flag) if flag == "--lan" => {
-            let address = args.next().ok_or_else(invalid)?;
+    let (network, state_dir) = match args.next() {
+        None => (None, None),
+        Some(flag) if flag == "--local" => {
+            let command = args.next().ok_or_else(invalid)?;
             if args.next().is_some() {
                 return Err(invalid());
             }
-            Some(lan::LanAddress::parse(
-                address.to_str().ok_or_else(invalid)?,
-            )?)
+            return security::local_command(
+                Path::new(&path),
+                command.to_str().ok_or_else(invalid)?,
+            );
+        }
+        Some(flag) if flag == "--lan" => {
+            let address = args.next().ok_or_else(invalid)?;
+            let scope = lan::LanAddress::parse(address.to_str().ok_or_else(invalid)?)?;
+            let state = match args.next() {
+                None => None,
+                Some(flag) if flag == "--state-dir" => {
+                    let directory = PathBuf::from(args.next().ok_or_else(invalid)?);
+                    if !directory.is_absolute() || args.next().is_some() {
+                        return Err(invalid());
+                    }
+                    Some(directory)
+                }
+                _ => return Err(invalid()),
+            };
+            (Some(scope), state)
         }
         _ => return Err(invalid()),
     };
-    Ok((PathBuf::from(path), network))
+    run(PathBuf::from(path), network, state_dir)
 }
 fn main() -> std::process::ExitCode {
-    match arguments().and_then(|(path, network)| run(path, network)) {
+    match run_from_arguments() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("po-link-host: {error}");

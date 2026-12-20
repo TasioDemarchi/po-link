@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 
 const PORT: u16 = 48126;
 
+#[derive(Clone, Copy)]
 pub struct LanAddress {
     address: Ipv4Addr,
     mask: u32,
@@ -31,7 +32,11 @@ impl LanAddress {
         Ok(Self { address, mask })
     }
 
-    fn contains(&self, peer: SocketAddr) -> bool {
+    pub fn address(&self) -> Ipv4Addr {
+        self.address
+    }
+
+    pub fn contains(&self, peer: SocketAddr) -> bool {
         match peer.ip() {
             std::net::IpAddr::V4(ip) => {
                 ip.is_private()

@@ -6,7 +6,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Margin="0,0,0,12">
             <TextBlock Text="Dispositivos" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" IsEnabled="{Binding IsPreview}" AutomationProperties.Name="Configuración">
+            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" IsEnabled="{Binding CanManageLink}" AutomationProperties.Name="Configuración">
                 <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Configuración" VerticalAlignment="Center"/></StackPanel>
             </Button>
         </Grid>
@@ -18,7 +18,7 @@
                             <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0"/><controls:StatusBadge Text="Disponible" Tone="Success" VerticalAlignment="Center"/></StackPanel>
                             <TextBlock Text="{Binding NetworkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Conectar" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource SelectedCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Connecting}">
@@ -32,14 +32,14 @@
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Unavailable}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="No disponible"/></StackPanel><TextBlock Text="Sin respuesta en la red local" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="Reintentar" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="No disponible"/></StackPanel><TextBlock Text="{Binding UnavailableDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource ErrorCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Error de enlace" Tone="Error"/></StackPanel><TextBlock Text="{Binding ErrorDescription}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="Reintentar" Command="{Binding Connect}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
@@ -49,7 +49,7 @@
         </ScrollViewer>
         <Border Grid.Row="2" Style="{StaticResource SeparatorLine}" Padding="0,8,0,0" Margin="0,12,0,0">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Button Command="{Binding Navigate}" CommandParameter="Pair" AutomationProperties.Name="Vincular dispositivo">
+                <Button Command="{Binding Navigate}" CommandParameter="Pair" IsEnabled="{Binding CanStartPair}" AutomationProperties.Name="Vincular dispositivo">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="+" Foreground="{StaticResource Primary}" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Vincular dispositivo" VerticalAlignment="Center"/></StackPanel>
                 </Button>
                 <TextBlock Grid.Column="1" Text="{Binding LanLabel}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>

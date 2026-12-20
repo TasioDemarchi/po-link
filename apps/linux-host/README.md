@@ -50,7 +50,32 @@ cargo run --offline --locked -- --socket "$runtime_dir/control.sock" --lan 192.1
 rmdir "$runtime_dir"
 ```
 
-El descubrimiento emplea UDP 48126 hacia el broadcast dirigido de la subred (192.168.71.255 en este ejemplo). La IP manual y comprobación usan TCP 48126 hacia la dirección del host. Permitir ambos flujos exclusivamente desde el equipo de prueba mediante las reglas del firewall local que autorice el usuario. La escucha anuncia disponibilidad idle y la autenticación y el cifrado se incorporan en T7. Ctrl+C o SIGTERM liberan también las escuchas de red.
+El descubrimiento emplea UDP 48126 hacia el broadcast dirigido de la subred (192.168.71.255 en este ejemplo). La IP manual y comprobación usan TCP 48126 hacia la dirección del host. Permitir ambos flujos exclusivamente desde el equipo de prueba mediante las reglas del firewall local que autorice el usuario. La escucha anuncia disponibilidad idle. Ctrl+C o SIGTERM liberan también las escuchas de red.
+
+## Vinculación segura (T7)
+
+Crear un directorio privado para el estado cifrado del usuario y otro para el socket Unix de ejecución. Por ejemplo, para la interfaz Wi-Fi de Omarchy:
+
+```bash
+install -d -m 700 "$HOME/.local/state/po-link" "$XDG_RUNTIME_DIR/po-link"
+cargo run --offline --locked -- --socket "$XDG_RUNTIME_DIR/po-link/control.sock" \
+  --lan 192.168.68.58/22 --state-dir "$HOME/.local/state/po-link"
+```
+
+El estado persistente contiene la identidad TLS protegida por `systemd-creds --user` y el hash del token de la PC vinculada. Se agrega TCP 48127 para control TLS 1.3; permitir este flujo solo desde la PC de prueba. Desde otra terminal local o sesión SSH de desarrollo autorizada, con el servicio activo, solicitar consentimiento y comprobar el estado:
+
+```bash
+target/debug/po-link-host --socket "$XDG_RUNTIME_DIR/po-link/control.sock" --local pair_prepare
+target/debug/po-link-host --socket "$XDG_RUNTIME_DIR/po-link/control.sock" --local pair_status
+```
+
+Ingresar la huella y código emitidos en el cliente Windows antes de que venza el código (120 s). Para revocar localmente:
+
+```bash
+target/debug/po-link-host --socket "$XDG_RUNTIME_DIR/po-link/control.sock" --local pair_revoke
+```
+
+Conservar el directorio de estado entre reinicios para mantener la identidad. La vinculación habilita autenticación del canal de control; los canales de video y entradas se integran en H3.
 
 ## Unidad de usuario
 

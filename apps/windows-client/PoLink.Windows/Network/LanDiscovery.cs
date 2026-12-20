@@ -75,9 +75,7 @@ public static class LanDiscovery
 
     public static async Task<LanHost> ProbeAsync(string input, CancellationToken cancellationToken)
     {
-        if (!IPAddress.TryParse(input, out var address) || !IsPrivate(address) ||
-            !Interfaces().Any(pair => SameSubnet(address, pair.Address, pair.Broadcast, pair.Mask)))
-            throw new InvalidDataException("Ingresá una dirección IPv4 privada de una red local conectada.");
+        var address = ParseLanAddress(input);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(4));
@@ -93,6 +91,14 @@ public static class LanDiscovery
             if (b[0] == (byte)'\n') return Parse(response.ToArray(), address);
         }
         throw new InvalidDataException("Respuesta incompleta o demasiado extensa.");
+    }
+
+    internal static IPAddress ParseLanAddress(string input)
+    {
+        if (!IPAddress.TryParse(input, out var address) || !IsPrivate(address) ||
+            !Interfaces().Any(pair => SameSubnet(address, pair.Address, pair.Broadcast, pair.Mask)))
+            throw new InvalidDataException("Ingresá una dirección IPv4 privada de una red local conectada.");
+        return address;
     }
 
     private static bool SameSubnet(IPAddress target, IPAddress local, IPAddress broadcast, byte[] mask)
