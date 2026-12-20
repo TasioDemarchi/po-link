@@ -1,0 +1,156 @@
+mod protocol;
+
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const IO_TIMEOUT: Duration = Duration::from_millis(100);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_REQUEST_BYTES: usize = 4096;
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_stop(_: libc::c_int) {
+    STOP.store(true, Ordering::Relaxed);
+}
+
+fn install_signal_handlers() -> io::Result<()> {
+    // The handler only sets a lock-free atomic flag. Cleanup runs on the main thread.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = request_stop as *const () as usize;
+        libc::sigemptyset(&mut action.sa_mask);
+        for signal in [libc::SIGTERM, libc::SIGINT] {
+            if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(())
+}
+
+struct Socket {
+    listener: UnixListener,
+    path: PathBuf,
+}
+
+impl Socket {
+    fn bind(path: PathBuf) -> io::Result<Self> {
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "socket needs a parent directory",
+            )
+        })?;
+        let metadata = fs::symlink_metadata(parent)?;
+        // A private runtime directory prevents other users from accessing the socket.
+        if !metadata.is_dir()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o077 != 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "socket directory must be private and owned by the current user",
+            ));
+        }
+
+        // Never unlink an existing path, which might belong to a running instance.
+        let listener = UnixListener::bind(&path)?;
+        let socket = Self { listener, path };
+        fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o600))?;
+        socket.listener.set_nonblocking(true)?;
+        Ok(socket)
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_file(&self.path) {
+            eprintln!("socket cleanup failed: {error}");
+        }
+    }
+}
+
+fn handle_connection(mut stream: UnixStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let mut request = Vec::new();
+    let mut byte = [0];
+    let reply = loop {
+        if STOP.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            break protocol::error("request_timeout");
+        }
+        match stream.read(&mut byte) {
+            Ok(0) => break protocol::error("invalid_request"),
+            Ok(_) if byte[0] == b'\n' => break protocol::handle(&request),
+            Ok(_) if request.len() == MAX_REQUEST_BYTES => {
+                break protocol::error("request_too_large");
+            }
+            Ok(_) => request.push(byte[0]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                ) => {}
+            Err(error) => return Err(error),
+        }
+    };
+    stream.write_all(reply.to_string().as_bytes())?;
+    stream.write_all(b"\n")
+}
+
+fn run(path: PathBuf) -> io::Result<()> {
+    install_signal_handlers()?;
+    let socket = Socket::bind(path)?;
+    println!("po-link-host ready (protocol v{})", protocol::VERSION);
+    while !STOP.load(Ordering::Relaxed) {
+        match socket.listener.accept() {
+            Ok((stream, _)) => {
+                if let Err(error) = handle_connection(stream) {
+                    eprintln!("local connection failed: {}", error.kind());
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(IO_TIMEOUT);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    drop(socket);
+    println!("po-link-host stopped");
+    Ok(())
+}
+
+fn socket_path() -> io::Result<PathBuf> {
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next(), args.next()) {
+        (Some(flag), Some(path), None) if flag == "--socket" && Path::new(&path).is_absolute() => {
+            Ok(PathBuf::from(path))
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: po-link-host --socket /absolute/private/directory/control.sock",
+        )),
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    match socket_path().and_then(run) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("po-link-host: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

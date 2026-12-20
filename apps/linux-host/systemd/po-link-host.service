@@ -1,0 +1,15 @@
+[Unit]
+Description=po-link Linux host
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/po-link-host --socket %t/po-link/control.sock
+RuntimeDirectory=po-link
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=graphical-session.target

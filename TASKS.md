@@ -74,15 +74,17 @@ Seguimiento de hallazgos aceptados (correcciones sujetas a autorización de impl
 H2 queda habilitado para iniciar según el orden del plan, pendiente de autorización de inicio y registro de base Git. Las tareas de comprobación integradas descritas en la decisión H1 permanecen vigentes.
 
 ## H2 — Conexión y vinculación segura
-Estado: Pendiente. Base Git: por registrar. Dependencia: H1 completado.
+Estado: En progreso. Base Git: `273b56f1afefb66f417874359b6724fea6d3e45b`. Dependencia: H1 completado. Inicio: 2026-12-20.
 Resultado: conexión local autorizada y reproducible.
 
 | Tarea | Entorno | Dependencia | Aceptación y validación | Estado |
 |---|---|---|---|---|
-| T5 Servicio Linux | Linux | H1 | Servicio de usuario inicia/detiene limpiamente; contrato de conexión versionado y pruebas locales | Pendiente |
+| T5 Servicio Linux | Linux | H1 | Servicio de usuario inicia/detiene limpiamente; contrato de conexión versionado y pruebas locales | Completada |
 | T6 Cliente y descubrimiento | Windows + Linux | T5 | Descubre host en LAN y permite IP manual; pruebas en Ethernet y Wi-Fi | Pendiente |
 | T7 Vinculación y autenticación | Ambos | T6 | Consentimiento local, identidad verificada, cifrado de canales, secretos seguros, revocación y rechazo de no autorizados; pruebas negativas | Pendiente |
 | T8 Conexión y reconexión | Ambos | T7 | Reconexión autorizada, estados y errores claros, prueba sin WAN y cambio de medio de red | Pendiente |
+
+Evidencia T5 (2026-12-20): Omarchy nativo, kernel 7.3.6-17-omarchy, Hyprland 0.57.2, Rust/Cargo 1.100.1. Servicio de usuario Rust `po-link-host` 0.1.0 con IPC Unix privado y [contrato V1](protocol/v1/connection.md). Build offline con lockfile, fmt, Clippy sin advertencias y 4 pruebas nativas exitosas. `cargo run` respondió hello V1 y terminó por SIGTERM con código 0; unidad systemd transitoria inició, reinició y se detuvo limpiamente, con directorio de ejecución retirado. No se instaló unidad persistente. P2-4: documentado `--unidiff-zero` y alcance funcional mínimo de integración Gliff; P3-5: configuración de sesión resuelta una vez, a implementar en T9 junto con el motor. Evidencia y comandos en [T5](docs/h2-t5-servicio-linux.md). Sin bloqueos para T5. T6–T8 pendientes; revisión independiente al cierre de H2. Windows no intervino en T5; última versión registrada en H1: Windows 26H2 build 26300.10251.
 
 Aceptación hito: conexión segura sin Internet, sin exposición WAN, revocación efectiva. Verificación: pruebas negativas y flujo completo en ambos equipos. Revisión independiente: Sí. Motivo: acceso remoto sensible; focos: autenticación, cifrado de todos los canales, privilegios, almacenamiento de secretos, bloqueo de sesión y superficie de red.
 
