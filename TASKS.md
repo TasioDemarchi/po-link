@@ -5,7 +5,7 @@ Todos los hitos y tareas comienzan Pendiente. Estados tareas: Pendiente, En prog
 Entorno de pruebas, direcciones LAN reservadas y acceso SSH: [docs/entorno-desarrollo.md](docs/entorno-desarrollo.md).
 
 ## H1 — Viabilidad técnica
-Estado: Pendiente de revisión. Base Git: `edce110aade5c2bd731f2c561939f024f7bb7aaf`. Dependencias: ninguna. Inicio: 2026-12-19. Fecha límite: 2026-12-26 (siete días desde inicio).
+Estado: Completado. Base Git: `edce110aade5c2bd731f2c561939f024f7bb7aaf`. Dependencias: ninguna. Inicio: 2026-12-19. Fecha límite: 2026-12-26 (siete días desde inicio).
 Resultado: prueba de concepto de sesión original con monitor virtual adaptable y evidencia de rendimiento.
 
 | Tarea | Entorno | Dependencia | Aceptación y validación | Estado |
@@ -54,6 +54,24 @@ Optimización pacing (base común 38029604459eb11a18fa46d2ccc1af66b704b33a): var
 El usuario autorizó reformular la aceptación de latencia V1 (mediana ≤90 ms en modo 30 FPS y ≤60 ms en modo 60 FPS), conservar <30 ms como objetivo futuro del gaming, cerrar T4 y preparar revisión independiente de H1. **Decisión: continuar con Gliff para V1**, servidor Linux v0.5.1 + parches experimentales de control de envío y pacing, cliente Windows CI zero-copy D3D11 con versiones y hashes registrados. Se conserva resolución nativa, 4:4:4, mínimo de 30 FPS y objetivo de 60 FPS. Reanálisis de trazas muestra mediana recepción→cola de cuadro (proxy Linux) 65,77/33,02 ms a 30/60 FPS. Medición por software de extremo a extremo 83,94/51,12 ms cumple las medianas revisadas en el entorno de prueba. El candidato anterior al pacing mostró <5 % de impacto en Enshrouded con ambos caps y estados; no se extrapola al binario final sin repetir medición. Cadencia del candidato final 29,997/59,892 FPS en confirmación de 82 s, con cap 30/60 y resolución nativa.
 
 La decisión de viabilidad cierra T4 con evidencia y límites registrados, no certifica la aceptación integral del producto. El expediente de decisión y referencia de los artefactos están en [medición y decisión](docs/h1-t4-medicion-decision.md#decisión-final-de-viabilidad-h1) y [optimización](docs/h1-t4-optimizacion-gliff.md). Las alternativas se evaluaron documentalmente; no se ejecutó Sunshine en esta comparación. Validaciones de integración pendientes: cadencias y estabilidad (T9/T18), latencia con la aplicación y medición física si es posible (T10/T20), adaptación tras gesto manual (T11), impacto con pacing final a resolución máxima y 180 s por condición, minimizado/visible (T15/T20), resolución de licencias, inventario y distribución H.264 antes de empaquetado (T19); revisión H1 debe valorar las implicaciones arquitectónicas y de licencias antes de aprobar la integración. T4 completada por decisión autorizada; H1 pendiente de revisión independiente obligatoria. H2 permanece pendiente hasta dictamen APPROVED o autorización explícita para omitir la revisión.
+
+### Resultado de revisión independiente H1
+
+[Informe Antigravity](docs/h1-review.md): APPROVED, base `edce110aade5c2bd731f2c561939f024f7bb7aaf`, objetivo `61d92d7c70735a603165e8f6c4a4821c26e2b23f`, informe incorporado en `a0a0564f65ddf3baba9fbdeacc5fda4a5940a476`. Codex contrastó los siete hallazgos con el repositorio y evidencia de ambos sistemas. Todos son válidos (4 P2, 3 P3), sin P0/P1. Se cierra H1 como **Completado**, con el dictamen independiente aprobado y las obligaciones de integración registradas.
+
+Comprobaciones adicionales de Codex: ambos clones limpios en el commit del informe al iniciar; SHA-256 de los tres parches y del servidor final comprobados; 49/49 tests en logs Linux, 25/25 entradas confirmadas por modo, monitor físico activo, cinco hashes restaurados y servidor Gliff inactivo. En Windows se verificó el digest del cliente CI y su estado sin firma, siete CSV de Enshrouded con hashes exactos y columna Dropped presente, recálculo de las medianas y cero descartes en los siete, dos CSV de interacción con hashes exactos (25 entradas/modo, medianas 51,12/83,94 ms a 60/30 FPS, p95 62,76/101,37 ms), y 66/66 muestras nativas por modo con cero errores. Se confirma que el benchmark de juego corresponde a la variante anterior al pacing. Se reprodujo con CSV sintético que el script de resumen reporta cero descartes si falta la columna Dropped. El diff de la revisión detecta únicamente cuatro espacios finales de contexto del parche histórico de pacing, cuyo SHA permanece correcto.
+
+Seguimiento de hallazgos aceptados (correcciones sujetas a autorización de implementación):
+
+- P2-1 (T9/T19): fijar versión Windows reproducible y verificada, con inventario transitivo, hash y avisos; el artefacto CI local sin firma es evidencia de POC. [Política de retención de artefactos](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
+- P2-2 (T19): resolver modalidad de distribución de H.264/OpenH264, licencias y avisos antes de redistribuir; la [FAQ de Cisco](https://www.openh264.org/faq.html) circunscribe su cobertura a su binario distribuido bajo las condiciones aplicables.
+- P2-3 (T15/T20): repetir Enshrouded con pacing final, 3×60 s por estado y cap, registrar 1% low y confirmar impacto <5 %.
+- P2-4 (T5/T9): documentar `git apply --unidiff-zero` para parches históricos que lo requieren; aislar piso de cuadros, pacing y cap configurable, sin incorporar la ruta Vulkan experimental que falló ni trazas diagnósticas al producto.
+- P3-5 (T5/T9): leer configuración una vez al iniciar sesión, en lugar de consultar variables de entorno en cada ruta activa.
+- P3-6 (antes de nueva medición T15/T20): requerir la columna Dropped y simplificar comparación redundante en el resumen; los CSV usados en H1 contienen la columna.
+- P3-7: preservar los parches históricos y SHA; documentar ruido de diff por espacios de contexto. El commit del informe también incorporó tres archivos generados `scripts/__pycache__/*.pyc`; se propone retirarlos e ignorar cachés Python al autorizar la limpieza.
+
+H2 queda habilitado para iniciar según el orden del plan, pendiente de autorización de inicio y registro de base Git. Las tareas de comprobación integradas descritas en la decisión H1 permanecen vigentes.
 
 ## H2 — Conexión y vinculación segura
 Estado: Pendiente. Base Git: por registrar. Dependencia: H1 completado.
