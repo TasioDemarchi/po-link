@@ -26,6 +26,8 @@ Comprobar el equipo y seleccionar Vincular equipo. En Omarchy, solicitar `pair_p
 
 Al reiniciar la aplicación, T8 intenta conectar automáticamente usando el vínculo DPAPI. El inicio muestra Autorizado únicamente tras autenticar con TLS 1.3. Si la dirección anterior falla, busca otros anuncios LAN y solo guarda una nueva IP después de comprobar la misma huella y token. Mientras el inicio está autorizado, repite la comprobación cada cinco segundos. Si falla la reconexión, permite reintentar en un clic. Cancelar detiene el intento en curso. En Configuración, Revocar vínculo requiere confirmación, localiza al host autorizado, revoca la credencial y elimina el vínculo local. La conexión se refiere al control V1; video y entradas se integran en H3.
 
+El cliente admite una sola instancia operativa por usuario de Windows. Una segunda apertura informa que no pudo reservar el acceso exclusivo y sale antes de leer el vínculo. Las vistas explícitas de previsualización pueden abrirse independientemente. En No disponible o Error de enlace, el campo de IP de reconexión permite comprobar una dirección privada manualmente usando el vínculo existente; la dirección solo se guarda después de autenticar el mismo certificado y token. Si la identidad autenticada rechaza el token, se retira el vínculo como en la reconexión automática.
+
 ## Explorar las pantallas
 
 En el modo explícito de previsualización, la navegación del inicio, configuración, vinculación y sesión utiliza acciones simuladas. Conectar y solicitar vínculo muestran progreso previo al cambio de estado ficticio. Para ver un estado estable sin agregar controles de previsualización a la interfaz, iniciar una vista por argumento:

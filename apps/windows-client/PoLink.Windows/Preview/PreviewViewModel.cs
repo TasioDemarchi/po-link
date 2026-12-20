@@ -47,11 +47,14 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool CanManageLink => IsPreview || (credential is not null && CanProbe);
     public string ConnectLabel => IsPreview ? "Conectar" : linked ? "Reconectar" : "Conectar";
     public bool CanConnect => IsPreview || (credential is not null && CanProbe);
+    public bool CanConnectManually => IsLive && credential is not null && CanProbe &&
+        Home is HomeState.Unavailable or HomeState.Error;
     public string AvailableLabel => IsPreview ? "Disponible" : "Autorizado";
     public string ConnectingLabel => IsPreview ? "Negociando sesión segura en LAN…" : LinkStatus;
     public string LanLabel => IsPreview ? "Solo red local (LAN) · Demo" : "Solo red local (LAN)";
     private bool autoConnect = true;
     private string address = "192.168.1.42";
+    private string manualAddress = "";
     private bool showRevoke;
 
     public PreviewScreen Screen { get; private set; } = PreviewScreen.Home;
@@ -79,6 +82,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool OverlayDetailed => Overlay == OverlayMode.Detailed;
     public bool AutoConnect { get => autoConnect; set { autoConnect = value; Notify(); } }
     public string Address { get => address; set { address = value; Notify(); } }
+    public string ManualAddress { get => manualAddress; set { manualAddress = value; Notify(); } }
     public bool ShowRevoke { get => showRevoke; private set { showRevoke = value; Notify(); } }
     public string Viewport { get; private set; } = "3440×1440";
     public string ModeDescription => $"{Viewport} · {(Layout == SessionLayout.Vertical ? "Vertical" : "Virtual")} · Demo";
@@ -93,6 +97,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     public ICommand Navigate { get; }
     public ICommand Connect { get; }
+    public ICommand ConnectManually { get; }
     public ICommand CancelConnection { get; }
     public ICommand PairAction { get; }
     public ICommand ChangeOverlay { get; }
@@ -109,6 +114,10 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         timer.Tick += (_, _) => { timer.Stop(); var transition = pendingTransition; pendingTransition = null; transition?.Invoke(); };
         Navigate = new PreviewCommand(parameter => NavigateTo((PreviewScreen)Enum.Parse(typeof(PreviewScreen), parameter?.ToString() ?? "Home", true)));
         Connect = new PreviewCommand(_ => BeginConnection());
+        ConnectManually = new PreviewCommand(_ =>
+        {
+            if (CanConnectManually) _ = RunLinkActionAsync(false, manualTarget: ManualAddress);
+        });
         CancelConnection = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
         PairAction = new PreviewCommand(parameter => ChangePair(parameter?.ToString() ?? "Discovery"));
         ChangeOverlay = new PreviewCommand(parameter => { Overlay = Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true); Notify(); });
@@ -136,6 +145,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                 Home = HomeState.Unavailable;
                 LinkStatus = "Vínculo guardado. Listo para conectar.";
                 address = credential.Address;
+                manualAddress = credential.Address;
             }
         }
         catch (Exception error) when (error is IOException or CryptographicException or System.Text.Json.JsonException or UnauthorizedAccessException or InvalidDataException)
@@ -343,6 +353,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             // Persist before sending so that loss of the success response can be resolved by authentication.
             LinkCredentialStore.Save(candidate);
             credential = candidate;
+            manualAddress = candidate.Address;
             saved = true;
             await SecureControl.PairAsync(candidate, code, operation.Token);
             if (networkOperation != operation) return;
@@ -369,7 +380,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         finally { PairCode = ""; FinishOperation(operation); }
     }
 
-    private async Task RunLinkActionAsync(bool revoke, bool monitor = false)
+    private async Task RunLinkActionAsync(bool revoke, bool monitor = false, string? manualTarget = null)
     {
         if (credential is null || networkOperation is not null) return;
         var operation = new CancellationTokenSource();
@@ -384,7 +395,14 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Notify();
         try
         {
-            var connected = await SecureControl.ReconnectAsync(credential, operation.Token);
+            LinkCredential connected;
+            if (manualTarget is null)
+                connected = await SecureControl.ReconnectAsync(credential, operation.Token);
+            else
+            {
+                connected = credential with { Address = LanDiscovery.ParseLanAddress(manualTarget.Trim()).ToString() };
+                await SecureControl.AuthenticateAsync(connected, operation.Token);
+            }
             if (networkOperation != operation) return;
             if (connected != credential)
             {
@@ -392,6 +410,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                 credential = connected;
                 address = connected.Address;
             }
+            manualAddress = connected.Address;
             if (revoke) await SecureControl.RevokeAsync(connected, operation.Token);
             if (networkOperation != operation) return;
             if (revoke) { ForgetLink(); LinkStatus = "Vínculo revocado."; NavigateTo(PreviewScreen.Home); }
@@ -418,6 +437,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         LinkCredentialStore.Delete();
         credential = null;
+        manualAddress = "";
         linked = false;
         ShowRevoke = false;
     }

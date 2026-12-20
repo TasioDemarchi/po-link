@@ -15,6 +15,13 @@ internal static class LinkCredentialStore
     private static readonly string Path = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "po-link", "link.v1");
 
+    public static FileStream AcquireInstanceLock()
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        // Keep the file open exclusively for the lifetime of the live client.
+        return new FileStream(Path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
     public static LinkCredential? Load()
     {
         byte[] ciphertext;

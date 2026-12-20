@@ -3,6 +3,38 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using PoLink.Windows.Network;
 
+if (args is ["--hold-instance-lock"])
+{
+    FileStream instance;
+    try { instance = LinkCredentialStore.AcquireInstanceLock(); }
+    catch (IOException) { Console.WriteLine("PASS exclusive instance rejected"); Environment.ExitCode = 3; return; }
+    using (instance)
+    {
+        Console.WriteLine("Instance lock held");
+        Console.ReadLine();
+    }
+    return;
+}
+if (args is ["--review-recover", var host])
+{
+    ReviewRegression.Run(() => ReviewRegression.RecoverAsync(host));
+    return;
+}
+if (args is ["--review-manual", var actual, var previous])
+{
+    ReviewRegression.Run(() => ReviewRegression.ManualAsync(actual, previous));
+    return;
+}
+if (args is ["--review-prepare-ui", var staleAddress])
+{
+    // Only for the isolated test link, with the real client closed.
+    using var instance = LinkCredentialStore.AcquireInstanceLock();
+    var linked = LinkCredentialStore.Load() ?? throw new InvalidOperationException("Missing test link.");
+    LinkCredentialStore.Save(linked with { Address = LanDiscovery.ParseLanAddress(staleAddress).ToString() });
+    Console.WriteLine("Prepared stale address for the native WPF regression");
+    return;
+}
+
 // Run while the isolated T7 host and the real WPF test pairing are active.
 // Do not expose or modify the user's stored credential.
 var credential = LinkCredentialStore.Load() ?? throw new InvalidOperationException("No test link stored.");

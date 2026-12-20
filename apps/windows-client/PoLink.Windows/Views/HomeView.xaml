@@ -12,6 +12,8 @@
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid VerticalAlignment="Top">
+                <Grid.Resources><BooleanToVisibilityConverter x:Key="BoolVisibility"/></Grid.Resources>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Available}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0">
@@ -45,6 +47,14 @@
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
                     <StackPanel><TextBlock Text="No hay dispositivos vinculados" Style="{StaticResource Title}"/><TextBlock Text="{Binding EmptyDescription}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
                 </Border>
+                <StackPanel Grid.Row="1" Margin="0,12,0,0" Visibility="{Binding CanConnectManually, Converter={StaticResource BoolVisibility}}">
+                    <TextBlock Text="Conectar por IP manual" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding ManualAddress, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="IP de reconexión" Margin="0,0,8,0"/>
+                        <Button Grid.Column="1" Content="Conectar por IP" Command="{Binding ConnectManually}" IsEnabled="{Binding CanConnectManually}"/>
+                    </Grid>
+                </StackPanel>
             </Grid>
         </ScrollViewer>
         <Border Grid.Row="2" Style="{StaticResource SeparatorLine}" Padding="0,8,0,0" Margin="0,12,0,0">

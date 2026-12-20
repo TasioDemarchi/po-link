@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../apps/windows-client/PoLink.Windows/Network/*.cs" Link="Network/%(Filename)%(Extension)" />
+    <Compile Include="../../../apps/windows-client/PoLink.Windows/Preview/PreviewViewModel.cs" Link="Preview/PreviewViewModel.cs" />
   </ItemGroup>
 </Project>
