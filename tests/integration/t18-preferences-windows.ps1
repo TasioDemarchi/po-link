@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Renderer,
     [Parameter(Mandatory)][string]$Bridge,
     [Parameter(Mandatory)][string]$ClientDll,
-    [Parameter(Mandatory)][string]$CheckerDll
+    [Parameter(Mandatory)][string]$CheckerDll,
+    [switch]$InstalledShortcut
 )
 
 # Interactive Windows desktop only, isolated link and preferences.
@@ -20,8 +21,12 @@ public static class PreferencesT18 {
 }
 '@
 $env:DOTNET_ROOT=$DotnetRoot
-$env:PO_LINK_VIDEO_CLIENT=$Renderer
-$env:PO_LINK_VIDEO_BRIDGE=$Bridge
+if($InstalledShortcut){
+    Remove-Item Env:PO_LINK_VIDEO_CLIENT,Env:PO_LINK_VIDEO_BRIDGE -ErrorAction SilentlyContinue
+}else{
+    $env:PO_LINK_VIDEO_CLIENT=$Renderer
+    $env:PO_LINK_VIDEO_BRIDGE=$Bridge
+}
 $env:PO_LINK_VIDEO_STATS_DIR=$Directory
 $preferences=Join-Path $env:LOCALAPPDATA 'po-link\preferences.v1.json'
 $link=Join-Path $env:LOCALAPPDATA 'po-link\link.v1'
@@ -38,7 +43,13 @@ function Wait-Until($test,[int]$seconds=25){
     throw 'Validation phase timed out'
 }
 function Start-App {
-    $script:app=Start-Process (Join-Path $DotnetRoot 'dotnet.exe') -ArgumentList ('"'+$ClientDll+'"') -PassThru
+    if($InstalledShortcut){
+        $shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'po-link.lnk'
+        Start-Process $shortcut
+        $script:app=Wait-Until {Get-Process PoLink.Windows -ErrorAction SilentlyContinue | Select-Object -First 1}
+    }else{
+        $script:app=Start-Process (Join-Path $DotnetRoot 'dotnet.exe') -ArgumentList ('"'+$ClientDll+'"') -PassThru
+    }
 }
 function Element($name,$pattern=$null){
     Add-Content (Join-Path $Directory "$Phase-trace.txt") "Find: $name"

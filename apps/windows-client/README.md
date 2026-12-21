@@ -50,3 +50,7 @@ En el modo explícito de previsualización, la navegación del inicio, configura
 `--overlay hidden|basic|detailed` permite elegir la vista del overlay al iniciar. También se puede cambiar desde Configuración u Opciones de sesión. Todos los indicadores de video y red son valores de ejemplo, señalados como simulados. Al cambiar el tamaño de la ventana, se reorganizan los paneles del escritorio de ejemplo y se actualiza la dimensión indicada en la vista.
 
 El código y las referencias de diseño se describen en [DESIGN.md](../../DESIGN.md). Todavía no existe un proyecto de pruebas unitarias de Windows. Las verificaciones T6 se documentan en TASKS.md.
+
+## Instalación privada (T19)
+
+Usar [el procedimiento T19](../../docs/h5-t19-instalacion.md) con el motor local compilado según las versiones aprobadas. El acceso directo po-link configura las rutas del motor y puente automáticamente y conserva los datos de usuario al desinstalar/reinstalar.

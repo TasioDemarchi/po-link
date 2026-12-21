@@ -79,7 +79,7 @@ Conservar el directorio de estado entre reinicios para mantener la identidad. La
 
 ## Unidad de usuario
 
-[po-link-host.service](systemd/po-link-host.service) define el servicio systemd de usuario, con directorio de ejecución privado, sin elevación de privilegios y parada con SIGTERM. La ruta prevista del binario es `~/.local/bin/po-link-host`. La integración de instalación y arranque automático queda para T19.
+[po-link-host.service](systemd/po-link-host.service) define el servicio systemd de usuario, con directorio de ejecución privado, sin elevación de privilegios y parada con SIGTERM. T19 instala el binario y el motor en `~/.local/lib/po-link`, configura LAN explícita, estado privado y arranque en `graphical-session.target`. El menú de aplicaciones de Omarchy ofrece po-link para administrar el servicio y la vinculación local. Consultar [instalación y desinstalación T19](../../docs/h5-t19-instalacion.md).
 
 Para probar sin instalar una unidad persistente ni habilitar el arranque automático, desde este directorio:
 
@@ -99,7 +99,7 @@ La prueba local anterior puede consultar el socket de esta unidad. systemd elimi
 
 ## Continuidad de workspaces (T13)
 
-Las sesiones interactivas requieren el parche Gliff T13 descrito en [motor de video](../video-engine/README.md). El host incorpora el helper `src/workspaces.py`. Desde T16 se conserva un snapshot por instancia Hyprland en `${XDG_STATE_HOME:-$HOME/.local/state}/po-link-workspaces/`, dentro de un directorio privado y con escritura atómica y sincronizada. Una recuperación pendiente impide iniciar otro traslado. Si el cierre normal falla, recuperar localmente después de terminar el motor y sus hilos de captura siguiendo [el procedimiento T13](../../docs/h4-t13-workspaces.md). La unidad de usuario da 60 segundos para la parada ordenada y emplea `KillMode=mixed` para que el host pueda coordinar el cierre del motor antes de la terminación forzada del grupo. La instalación definitiva de la unidad corresponde a T19. Si el usuario redistribuye ventanas originales durante la sesión, la recuperación conserva los workspaces completos cuando es posible y restaura las restantes por dirección y PID.
+Las sesiones interactivas requieren el parche Gliff T13 descrito en [motor de video](../video-engine/README.md). El host incorpora el helper `src/workspaces.py`. Desde T16 se conserva un snapshot por instancia Hyprland en `${XDG_STATE_HOME:-$HOME/.local/state}/po-link-workspaces/`, dentro de un directorio privado y con escritura atómica y sincronizada. Una recuperación pendiente impide iniciar otro traslado. Si el cierre normal falla, recuperar localmente después de terminar el motor y sus hilos de captura siguiendo [el procedimiento T13](../../docs/h4-t13-workspaces.md). La unidad de usuario da 60 segundos para la parada ordenada y emplea `KillMode=mixed` para que el host pueda coordinar el cierre del motor antes de la terminación forzada del grupo. La unidad definitiva se instala mediante el procedimiento T19. Si el usuario redistribuye ventanas originales durante la sesión, la recuperación conserva los workspaces completos cuando es posible y restaura las restantes por dirección y PID.
 
 ## Energía y tapa (T14)
 

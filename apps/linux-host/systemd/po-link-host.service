@@ -4,9 +4,13 @@ PartOf=graphical-session.target
 
 [Service]
 Type=exec
-ExecStart=%h/.local/bin/po-link-host --inhibit-lid --socket %t/po-link/control.sock
+EnvironmentFile=%h/.local/lib/po-link/host.env
+Environment=PO_LINK_VIDEO_ENGINE=%h/.local/lib/po-link/gliff-server
+ExecStart=%h/.local/lib/po-link/po-link-host --inhibit-lid --socket %t/po-link/control.sock --lan ${PO_LINK_LAN} --state-dir %S/po-link
 RuntimeDirectory=po-link
 RuntimeDirectoryMode=0700
+StateDirectory=po-link
+StateDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
 KillMode=mixed
