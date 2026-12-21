@@ -7,7 +7,8 @@ param(
     [ValidateRange(5, 300)][int]$Seconds = 60,
     [ValidateRange(0, 30)][int]$Delay = 5,
     [switch]$Elevated,
-    [switch]$FocusGame
+    [switch]$FocusGame,
+    [long]$VisibleWindowHandle = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,11 +29,17 @@ $gpuTool = Get-Command nvidia-smi.exe -ErrorAction Stop
 $gpu = $null
 $capture = $null
 
-if ($FocusGame) {
+if ($VisibleWindowHandle -ne 0 -and !$FocusGame) { throw 'Visible-window verification requires game focus verification.' }
+
+if ($FocusGame -and -not ('T4CaptureFocus' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class T4CaptureFocus {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect rect);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
@@ -70,6 +77,26 @@ function Restore-GameFocus {
     Write-Output "Game foreground verified at $([DateTimeOffset]::UtcNow.ToString('o'))"
 }
 
+function Confirm-CaptureView {
+    if (!$FocusGame) { return }
+    [uint32]$foregroundId = 0
+    [void][T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::GetForegroundWindow(), [ref]$foregroundId)
+    if ($foregroundId -ne $GameProcessId) { throw 'Game lost foreground focus during measurement.' }
+    if ($VisibleWindowHandle -eq 0) { return }
+    $handle = [IntPtr]$VisibleWindowHandle
+    $rect = [T4CaptureFocus+Rect]::new()
+    if (![T4CaptureFocus]::GetWindowRect($handle, [ref]$rect)) { throw 'Renderer window is unavailable.' }
+    $point = [T4CaptureFocus+Point]::new()
+    $point.X = [int](($rect.Left + $rect.Right) / 2)
+    $point.Y = [int](($rect.Top + $rect.Bottom) / 2)
+    [uint32]$rendererId = 0
+    [uint32]$pointId = 0
+    [void][T4CaptureFocus]::GetWindowThreadProcessId($handle, [ref]$rendererId)
+    [void][T4CaptureFocus]::GetWindowThreadProcessId([T4CaptureFocus]::WindowFromPoint($point), [ref]$pointId)
+    if (!$rendererId -or $rendererId -ne $pointId) { throw 'Renderer is not visible over the foreground game.' }
+    Write-Output "Visible renderer over foreground game verified at $([DateTimeOffset]::UtcNow.ToString('o'))"
+}
+
 try {
     $captureArguments = @(
         '--process_id', $GameProcessId, '--delay', $Delay, '--timed', $Seconds,
@@ -83,7 +110,7 @@ try {
     else {
         $capture = Start-Process -FilePath $exe -ArgumentList $captureArguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $captureLog -RedirectStandardError $captureErrors
     }
-    if ($FocusGame) { Restore-GameFocus }
+    if ($FocusGame) { Restore-GameFocus; Confirm-CaptureView }
     $gpu = Start-Process -FilePath $gpuTool.Source -ArgumentList @(
         '--query-gpu=timestamp,utilization.gpu,utilization.decoder,utilization.encoder,temperature.gpu,power.draw,clocks.gr,memory.used',
         '--format=csv,noheader,nounits', '-l', '1'
@@ -91,6 +118,7 @@ try {
     if (-not $capture.WaitForExit(($Seconds + $Delay + 30) * 1000)) {
         throw 'PresentMon did not exit after the timed capture.'
     }
+    Confirm-CaptureView
     if ($capture.ExitCode -ne 0) {
         throw "PresentMon failed with exit code $($capture.ExitCode). Check its diagnostic output."
     }

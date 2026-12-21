@@ -1,0 +1,554 @@
+diff --git i/crates/gliff-windows/src/grab.rs w/crates/gliff-windows/src/grab.rs
+index 81d3dd5..1a75d42 100644
+--- i/crates/gliff-windows/src/grab.rs
++++ w/crates/gliff-windows/src/grab.rs
+@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+ use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
+ use windows::Win32::UI::WindowsAndMessaging::{
+     GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO,
+-    GetForegroundWindow, GetGUIThreadInfo,
++    GetForegroundWindow, GetGUIThreadInfo, IsIconic,
+ };
+ 
+ use crate::altgr::Origin;
+@@ -796,7 +796,8 @@ pub fn owns_focus(hwnd: HWND) -> bool {
+     };
+     // SAFETY: a live GUITHREADINFO with its size initialized, and HWNDs are compared only.
+     unsafe {
+-        GetForegroundWindow() == hwnd
++        !IsIconic(hwnd).as_bool()
++            && GetForegroundWindow() == hwnd
+             && GetGUIThreadInfo(0, &mut info).is_ok()
+             && info.hwndFocus == hwnd
+             && (info.flags.0
+diff --git i/crates/gliff-windows/src/session.rs w/crates/gliff-windows/src/session.rs
+index 02b27b9..27ef715 100644
+--- i/crates/gliff-windows/src/session.rs
++++ w/crates/gliff-windows/src/session.rs
+@@ -35,6 +35,8 @@ pub const ADVERTISED_FLOOR: (u32, u32) = (3840, 2400);
+ /// Can switch to `gliff_proto::msg::FEATURE_CLIENT_REPEAT` after a future
+ /// upstream pin bump.
+ pub const FEATURE_CLIENT_REPEAT: &str = "client-repeat";
++/// Negotiated zero-size viewport pauses video without ending the session.
++pub const FEATURE_VIEWPORT_PAUSE: &str = "viewport-pause";
+ 
+ /// The optional protocol features this client implements, sent in `Hello`.
+ /// This is not upstream's `gliff_proto::msg::FEATURES`, which lists what
+@@ -45,7 +47,11 @@ pub const FEATURE_CLIENT_REPEAT: &str = "client-repeat";
+ /// [`FEATURE_LOCK_STATE`] and [`FEATURE_CLIENT_REPEAT`] are negotiated per
+ /// session in [`Core`]: `ClientMsg::Locks` and client-driven key repeat are
+ /// enabled only when the server's `HelloAck` lists the corresponding feature.
+-pub const FEATURES: &[&str] = &[FEATURE_LOCK_STATE, FEATURE_CLIENT_REPEAT];
++pub const FEATURES: &[&str] = &[
++    FEATURE_LOCK_STATE,
++    FEATURE_CLIENT_REPEAT,
++    FEATURE_VIEWPORT_PAUSE,
++];
+ 
+ /// The colour a session asks for: a machine's *Sharp colour* choice.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+@@ -181,6 +187,7 @@ mod tests {
+     use super::ADVERTISED_FLOOR;
+     use super::Colour;
+     use super::FEATURE_CLIENT_REPEAT;
++    use super::FEATURE_VIEWPORT_PAUSE;
+     use super::FEATURES;
+     use super::Histogram;
+     use super::client_caps;
+@@ -213,7 +220,14 @@ mod tests {
+ 
+     #[test]
+     fn caps_advertise_implemented_features() {
+-        assert_eq!(FEATURES, [FEATURE_LOCK_STATE, FEATURE_CLIENT_REPEAT]);
++        assert_eq!(
++            FEATURES,
++            [
++                FEATURE_LOCK_STATE,
++                FEATURE_CLIENT_REPEAT,
++                FEATURE_VIEWPORT_PAUSE
++            ]
++        );
+         for colour in [Colour::Standard, Colour::Sharp] {
+             let caps = client_caps((1920, 1080), colour);
+             assert_eq!(
+@@ -221,8 +235,9 @@ mod tests {
+                 vec![
+                     FEATURE_LOCK_STATE.to_owned(),
+                     FEATURE_CLIENT_REPEAT.to_owned(),
++                    FEATURE_VIEWPORT_PAUSE.to_owned(),
+                 ],
+-                "Hello offers lock-state and client-repeat, and nothing the client does not implement"
++                "Hello offers only implemented features"
+             );
+             let ClientMsg::Hello { caps, .. } = hello(caps, String::new()) else {
+                 panic!("hello builds a Hello");
+diff --git i/crates/gliff-windows/src/session/driver.rs w/crates/gliff-windows/src/session/driver.rs
+index 8e06279..327aff3 100644
+--- i/crates/gliff-windows/src/session/driver.rs
++++ w/crates/gliff-windows/src/session/driver.rs
+@@ -1061,7 +1061,10 @@ impl Session {
+                 arrived: Instant::now(),
+             });
+         }
+-        if is_stimulus(&cmd) && self.core.stats().configs > 0 {
++        if matches!(cmd, UiCmd::Minimized(true)) {
++            self.watch.answered();
++        }
++        if is_stimulus(&cmd) && !self.core.video_paused() && self.core.stats().configs > 0 {
+             self.watch.input(Instant::now());
+         }
+         let actions = self.core.on_ui(cmd);
+diff --git i/crates/gliff-windows/src/session/machine.rs w/crates/gliff-windows/src/session/machine.rs
+index 4b1600c..1b6226e 100644
+--- i/crates/gliff-windows/src/session/machine.rs
++++ w/crates/gliff-windows/src/session/machine.rs
+@@ -36,6 +36,7 @@ use crate::keymap::RepeatMode;
+ use crate::pointer::PointerEvent;
+ use crate::session::Colour;
+ use crate::session::FEATURE_CLIENT_REPEAT;
++use crate::session::FEATURE_VIEWPORT_PAUSE;
+ use crate::session::Histogram;
+ use crate::session::input_side::InputSide;
+ use crate::session::input_side::KeyOut;
+@@ -173,6 +174,8 @@ pub enum UiEvent {
+ pub enum UiCmd {
+     /// Deduplicated: the same request twice sends one Resize.
+     Resize(ResizeReq),
++    /// The native window has no visible viewport while minimized.
++    Minimized(bool),
+     Bye,
+     /// A key from the hook or the legacy-message watchdog.
+     Key(RawKey),
+@@ -253,6 +256,8 @@ pub struct Decoded {
+ /// Counters for the session.
+ #[derive(Debug, Clone, Default)]
+ pub struct SessionStats {
++    /// The negotiated zero-viewport pause has been requested.
++    pub video_paused: bool,
+     pub video_bytes: u64,
+     /// Last completed protocol round trip, measured by the client clock.
+     pub rtt_ms: Option<f64>,
+@@ -389,6 +394,8 @@ pub struct Core {
+     /// sends each layout once, so one dropped here would never be resent.
+     pending_keymap: Option<String>,
+     last_resize: Option<ResizeReq>,
++    minimized: bool,
++    pause_supported: bool,
+     /// A resync was sent and no picture has arrived since.
+     resyncing: bool,
+     /// The server's output is a private headless one (HelloAck's `headless`);
+@@ -419,6 +426,8 @@ impl Core {
+             initial,
+             pending_keymap: None,
+             last_resize: None,
++            minimized: false,
++            pause_supported: false,
+             resyncing: false,
+             headless: true,
+             colour: Colour::Standard,
+@@ -517,6 +526,9 @@ impl Core {
+     /// The Resizes are followed by an Up for every modifier the user does not
+     /// hold: the remote may have missed one while it stalled.
+     pub fn resync(&mut self) -> Vec<Action> {
++        if self.video_paused() {
++            return Vec::new();
++        }
+         let (Phase::Streaming, Some(real), true) = (self.phase, self.last_resize, self.headless)
+         else {
+             return Vec::new();
+@@ -657,6 +669,16 @@ impl Core {
+     fn on_ui_cmd(&mut self, cmd: UiCmd) -> Vec<Action> {
+         match (self.phase, cmd) {
+             (Phase::Ended, _) => Vec::new(),
++            (_, UiCmd::Minimized(minimized)) => self.set_minimized(minimized),
++            (
++                _,
++                UiCmd::Key(_)
++                | UiCmd::Keys(_)
++                | UiCmd::Tick(_)
++                | UiCmd::Pointer(_)
++                | UiCmd::Wheel { .. }
++                | UiCmd::ScrollEnd,
++            ) if self.video_paused() => Vec::new(),
+             (Phase::AwaitHelloAck, UiCmd::Resize(req)) => {
+                 self.initial = req;
+                 Vec::new()
+@@ -692,7 +714,9 @@ impl Core {
+                 self.pending_keymap = Some(keymap);
+                 Vec::new()
+             }
+-            (Phase::Streaming, UiCmd::RequestKeyframe) => vec![self.request_keyframe()],
++            (Phase::Streaming, UiCmd::RequestKeyframe) if !self.video_paused() => {
++                vec![self.request_keyframe()]
++            }
+             (_, UiCmd::RequestKeyframe) => Vec::new(),
+             (Phase::AwaitHelloAck, _) => Vec::new(),
+             (_, cmd) => self.on_input(cmd),
+@@ -719,9 +743,11 @@ impl Core {
+                     Vec::new()
+                 }
+             }
+-            UiCmd::Resize(_) | UiCmd::Bye | UiCmd::ReleaseGrab | UiCmd::RequestKeyframe => {
+-                Vec::new()
+-            }
++            UiCmd::Resize(_)
++            | UiCmd::Minimized(_)
++            | UiCmd::Bye
++            | UiCmd::ReleaseGrab
++            | UiCmd::RequestKeyframe => Vec::new(),
+         };
+         for msg in &msgs {
+             self.stats.count_sent(msg);
+@@ -756,6 +782,15 @@ impl Core {
+             self.input.set_repeat_mode(RepeatMode::Client);
+         }
+         actions.extend(self.resize(self.initial));
++        self.pause_supported = features.iter().any(|f| f == FEATURE_VIEWPORT_PAUSE);
++        self.stats.video_paused = self.video_paused();
++        if self.video_paused() {
++            actions.push(send(ClientMsg::Resize {
++                width: 0,
++                height: 0,
++                scale: 1.0,
++            }));
++        }
+         if let Some(keymap) = self.pending_keymap.take() {
+             actions.extend(self.on_input(UiCmd::Keymap(keymap)));
+         }
+@@ -844,11 +879,50 @@ impl Core {
+         actions
+     }
+ 
++    pub fn video_paused(&self) -> bool {
++        self.minimized && self.pause_supported
++    }
++
++    fn set_minimized(&mut self, minimized: bool) -> Vec<Action> {
++        if self.minimized == minimized {
++            return Vec::new();
++        }
++        self.minimized = minimized;
++        self.stats.video_paused = self.video_paused();
++        let mut actions = if minimized {
++            let releases = self.input.release_all();
++            if self.phase == Phase::AwaitHelloAck {
++                Vec::new()
++            } else {
++                releases.into_iter().map(send).collect()
++            }
++        } else {
++            Vec::new()
++        };
++        if self.pause_supported {
++            if minimized {
++                actions.push(send(ClientMsg::Resize {
++                    width: 0,
++                    height: 0,
++                    scale: 1.0,
++                }));
++            } else {
++                let req = self.last_resize.unwrap_or(self.initial);
++                self.stats.resizes_sent += 1;
++                actions.push(send(req.to_msg()));
++            }
++        }
++        actions
++    }
++
+     fn resize(&mut self, req: ResizeReq) -> Option<Action> {
+         if self.last_resize == Some(req) {
+             return None;
+         }
+         self.last_resize = Some(req);
++        if self.video_paused() {
++            return None;
++        }
+         self.stats.resizes_sent += 1;
+         Some(send(req.to_msg()))
+     }
+diff --git i/crates/gliff-windows/src/session/machine/tests.rs w/crates/gliff-windows/src/session/machine/tests.rs
+index 5784c34..f3ed21d 100644
+--- i/crates/gliff-windows/src/session/machine/tests.rs
++++ w/crates/gliff-windows/src/session/machine/tests.rs
+@@ -1979,3 +1979,69 @@ fn rtt_uses_the_client_clock_and_expires_unanswered_probes() {
+     core.observe_pong(2, start + Duration::from_secs(4));
+     assert_eq!(core.stats().rtt_ms, None);
+ }
++
++#[test]
++fn viewport_pause_is_negotiated_idempotent_and_resumes_same_geometry() {
++    let mut core = Core::new(PANEL);
++    core.on_server(
++        hello_ack_listing(
++            PROTOCOL_VERSION,
++            true,
++            "gliff-1",
++            vec![crate::session::FEATURE_VIEWPORT_PAUSE.to_owned()],
++        ),
++        Bytes::new(),
++        Bytes::new(),
++    );
++    let pause = send(ClientMsg::Resize {
++        width: 0,
++        height: 0,
++        scale: 1.0,
++    });
++    assert_eq!(core.on_ui(UiCmd::Minimized(true)), vec![pause]);
++    assert!(core.stats().video_paused);
++    assert!(core.on_ui(UiCmd::Minimized(true)).is_empty());
++    assert!(core.resync().is_empty());
++    assert_eq!(
++        core.on_ui(UiCmd::Minimized(false)),
++        vec![send(PANEL.to_msg())]
++    );
++    assert!(!core.stats().video_paused);
++    assert!(core.on_ui(UiCmd::Minimized(false)).is_empty());
++}
++
++#[test]
++fn viewport_pause_keeps_the_latest_resize_and_preserves_legacy_interop() {
++    let mut core = Core::new(PANEL);
++    assert!(core.on_ui(UiCmd::Minimized(true)).is_empty());
++    let actions = core.on_server(
++        hello_ack_listing(
++            PROTOCOL_VERSION,
++            true,
++            "gliff-1",
++            vec![crate::session::FEATURE_VIEWPORT_PAUSE.to_owned()],
++        ),
++        Bytes::new(),
++        Bytes::new(),
++    );
++    assert!(actions.contains(&send(ClientMsg::Resize {
++        width: 0,
++        height: 0,
++        scale: 1.0
++    })));
++    let next = ResizeReq {
++        width: 1440,
++        height: 900,
++        scale: 1.0,
++    };
++    assert!(core.on_ui(UiCmd::Resize(next)).is_empty());
++    assert_eq!(
++        core.on_ui(UiCmd::Minimized(false)),
++        vec![send(next.to_msg())]
++    );
++    let mut legacy = Core::new(PANEL);
++    legacy.on_server(hello_ack(PROTOCOL_VERSION), Bytes::new(), Bytes::new());
++    assert!(legacy.on_ui(UiCmd::Minimized(true)).is_empty());
++    assert!(!legacy.video_paused());
++    assert!(legacy.on_ui(UiCmd::Minimized(false)).is_empty());
++}
+diff --git i/crates/gliff-windows/src/stats_out.rs w/crates/gliff-windows/src/stats_out.rs
+index 2ba23d3..c441beb 100644
+--- i/crates/gliff-windows/src/stats_out.rs
++++ w/crates/gliff-windows/src/stats_out.rs
+@@ -73,6 +73,8 @@ pub struct SessionEntry {
+     pub status: String,
+     /// Reconnect attempts so far.
+     pub retries: u32,
++    #[serde(default)]
++    pub video_paused: bool,
+     pub frames: u64,
+     pub acks: u64,
+     /// Keys the server has been sent a Down for and no Up: zero in a session
+@@ -134,6 +136,7 @@ pub fn session_entries(
+                 shown: shown == Some(report.session),
+                 status: status_name(tab.status()).to_owned(),
+                 retries: u32::from(tab.retries()),
++                video_paused: report.stats.video_paused,
+                 frames: report.stats.frames,
+                 acks: report.stats.acks,
+                 keys_down: report.stats.keys_down,
+@@ -171,6 +174,7 @@ pub fn closed_entry(
+         shown,
+         status: status.to_owned(),
+         retries,
++        video_paused: stats.video_paused,
+         frames: stats.frames,
+         acks: stats.acks,
+         keys_down: stats.keys_down,
+diff --git i/crates/gliff-windows/src/stats_out/tests.rs w/crates/gliff-windows/src/stats_out/tests.rs
+index 344bd58..150e36c 100644
+--- i/crates/gliff-windows/src/stats_out/tests.rs
++++ w/crates/gliff-windows/src/stats_out/tests.rs
+@@ -98,6 +98,7 @@ fn sample() -> ClientStats {
+             shown: true,
+             status: "streaming".into(),
+             retries: 0,
++            video_paused: false,
+             frames: 10,
+             acks: 10,
+             keys_down: 0,
+diff --git i/crates/gliff-windows/src/window.rs w/crates/gliff-windows/src/window.rs
+index 7f7a5d5..5077dac 100644
+--- i/crates/gliff-windows/src/window.rs
++++ w/crates/gliff-windows/src/window.rs
+@@ -374,6 +374,7 @@ pub struct App {
+     started: Instant,
+     /// The client size last seen, to tell a change from a repeat.
+     client: (u32, u32),
++    minimized: bool,
+     dpi: u32,
+     monitor: HMONITOR,
+     input: WindowInput,
+@@ -451,6 +452,7 @@ impl App {
+             log_dir: parts.log_dir,
+             started: parts.started,
+             client: picture_size(hwnd),
++            minimized: false,
+             dpi: window_dpi(hwnd),
+             monitor: window_monitor(hwnd),
+             input: parts.input,
+@@ -489,6 +491,9 @@ impl App {
+ 
+     /// The handle to wait on with messages, while a present is wanted.
+     pub fn wait_handle(&self) -> Option<windows::Win32::Foundation::HANDLE> {
++        if self.minimized {
++            return None;
++        }
+         match (&self.presenter, self.ready) {
+             (Some(p), false) => Some(p.waitable()),
+             _ => None,
+@@ -582,6 +587,11 @@ impl App {
+         let launched = std::mem::take(&mut *self.launched.borrow_mut());
+         for (session, launched) in launched {
+             self.views.insert(session, SessionView::new(launched));
++            if self.minimized
++                && let Some(link) = self.set.get(session)
++            {
++                link.send(UiCmd::Minimized(true));
++            }
+         }
+     }
+ 
+@@ -820,7 +830,7 @@ impl App {
+     /// Present the shown session's picture if the waitable allows and the
+     /// window has an area. True when a picture was drawn.
+     fn present_due(&mut self) -> bool {
+-        if !self.ready || self.client.0 == 0 || self.client.1 == 0 {
++        if self.minimized || !self.ready || self.client.0 == 0 || self.client.1 == 0 {
+             return false;
+         }
+         let Some(id) = self.shown else {
+@@ -916,6 +926,9 @@ impl App {
+ 
+     /// Show the last picture again (or black): paint, resize, drag.
+     fn redraw(&mut self) {
++        if self.minimized {
++            return;
++        }
+         let shown_view = self.shown_view();
+         let top = self.top();
+         let Some(presenter) = self.presenter.as_mut() else {
+@@ -999,15 +1012,53 @@ impl App {
+     }
+ 
+     fn on_size(&mut self) {
++        // SAFETY: query the native HWND, including deferred WM_SIZE messages.
++        let minimized = unsafe { IsIconic(self.hwnd).as_bool() };
++        if minimized {
++            if !self.minimized {
++                self.minimized = true;
++                self.ready = false;
++                crate::logging::line("viewport minimized");
++                self.kill_timer(TIMER_SETTLE);
++                self.input.focus_lost();
++                self.restore_composited_cursor();
++                for id in self.set.sessions() {
++                    if let Some(link) = self.set.get(id) {
++                        link.send(UiCmd::Minimized(true));
++                    }
++                }
++            }
++            return;
++        }
+         let full = client_size(self.hwnd);
+         if full.0 == 0 || full.1 == 0 {
+             return;
+         }
++        let restored = self.minimized;
++        if restored {
++            self.minimized = false;
++            self.ready = false;
++            crate::logging::line("viewport restored");
++        }
+         self.sync_strip();
+         let client = picture_size(self.hwnd);
+         let now = Instant::now();
+         let changed = client != self.client;
+         self.client = client;
++        if restored {
++            let dpi = self.dpi;
++            if let Some(req) = self
++                .view_mut()
++                .and_then(|view| view.gate.on_exit_size_move(client, dpi))
++            {
++                self.send_resize(req);
++            }
++            for id in self.set.sessions() {
++                if let Some(link) = self.set.get(id) {
++                    link.send(UiCmd::Minimized(false));
++                }
++            }
++        }
+         if let Some(presenter) = self.presenter.as_mut()
+             && let Err(e) = presenter.resize(full)
+         {
+@@ -1033,6 +1084,9 @@ impl App {
+ 
+     fn on_settle_timer(&mut self) {
+         self.kill_timer(TIMER_SETTLE);
++        if self.minimized {
++            return;
++        }
+         let Some(view) = self.view_mut() else {
+             return;
+         };
+@@ -1644,7 +1698,7 @@ impl App {
+     /// Each second: retry a presenter that failed to come back, then
+     /// write the stats file.
+     fn on_heartbeat(&mut self) {
+-        if self.presenter.is_none() && !self.closing {
++        if self.presenter.is_none() && !self.closing && !self.minimized {
+             self.recreate();
+         }
+         let now = Instant::now();
+@@ -1664,6 +1718,9 @@ impl App {
+     }
+ 
+     fn sync_overlay(&mut self) -> bool {
++        if self.minimized {
++            return false;
++        }
+         let text = self
+             .stats_visible()
+             .then(|| {
+diff --git i/crates/gliff-windows/src/window_input.rs w/crates/gliff-windows/src/window_input.rs
+index df40133..3700f85 100644
+--- i/crates/gliff-windows/src/window_input.rs
++++ w/crates/gliff-windows/src/window_input.rs
+@@ -135,6 +135,12 @@ impl WindowInput {
+         &mut self.grab
+     }
+ 
++    /// Release local capture and remote inputs when the viewport loses focus.
++    pub fn focus_lost(&mut self) {
++        self.grab.focus(Focus::Lost);
++        self.release_buttons();
++    }
++
+     /// The release chord was pressed: the session has released the keys.
+     pub fn grab_released(&mut self) {
+         crate::logging::line("grab released by the release chord");
+@@ -192,8 +198,7 @@ impl WindowInput {
+                 Some(LRESULT(0))
+             }
+             WM_KILLFOCUS => {
+-                self.grab.focus(Focus::Lost);
+-                self.release_buttons();
++                self.focus_lost();
+                 Some(LRESULT(0))
+             }
+             // Platform: DefWindowProc must also see it to switch the system's layout state.

@@ -1,0 +1,181 @@
+diff --git i/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
+index 6a5d974..6a0553a 100644
+--- i/crates/gliff-server/src/session.rs
++++ w/crates/gliff-server/src/session.rs
+@@ -140,6 +140,12 @@ where
+         anyhow::bail!("VA-API encoding is required");
+     }
+     let codec = Codec::H264;
++    let pause_supported =
++        cfg.strict_video && caps.features.iter().any(|f| f == FEATURE_VIEWPORT_PAUSE);
++    let mut supported_features = features();
++    if pause_supported {
++        supported_features.push(FEATURE_VIEWPORT_PAUSE.to_owned());
++    }
+     writer
+         .write_msg(&ServerMsg::HelloAck {
+             version: PROTOCOL_VERSION,
+@@ -153,7 +159,7 @@ where
+                 height: output.height,
+                 scale_milli: (output.scale * 1000.0).round() as u32,
+             }],
+-            features: features(),
++            features: supported_features,
+         })
+         .await?;
+     let ladder = Ladder::new(START_LEVEL);
+@@ -300,6 +306,8 @@ where
+         fps_cmd,
+         max_fps: cfg.max_fps,
+         strict_video: cfg.strict_video,
++        pause_supported,
++        video_paused: false,
+         encode_us: 0.0,
+         next_send_at: Instant::now(),
+         last_frame: None,
+@@ -377,7 +385,7 @@ where
+             // damage, so the capture never completes; retry it once with
+             // full damage.
+             _ = tokio::time::sleep_until(first_frame_deadline),
+-                if session.frame_id == 0 && !session.recaptured =>
++                if session.frame_id == 0 && !session.recaptured && !session.video_paused =>
+             {
+                 tracing::info!("no first frame yet; recapturing with full damage");
+                 session.recaptured = true;
+@@ -526,6 +534,8 @@ where
+ struct Session {
+     max_fps: u32,
+     strict_video: bool,
++    pause_supported: bool,
++    video_paused: bool,
+     writer: Writer,
+     video: VideoTier,
+     instance: hypr_ipc::Instance,
+@@ -611,6 +621,8 @@ const END_NOTICE_TIMEOUT: Duration = Duration::from_millis(500);
+ /// The starting ladder level: 30 fps, full quality. It halves the first
+ /// burst against level 0 while the controller measures available capacity.
+ const START_LEVEL: usize = 1;
++/// A negotiated zero-sized viewport suspends video; a positive Resize resumes it.
++const FEATURE_VIEWPORT_PAUSE: &str = "viewport-pause";
+ 
+ impl Session {
+     async fn on_client_msg(&mut self, msg: ClientMsg) -> Result<ControlFlow<()>> {
+@@ -619,6 +631,12 @@ impl Session {
+             ClientMsg::FrameAck { frame_id, .. } => {
+                 let now = Instant::now();
+                 self.link.on_ack(now, frame_id);
++                if self.video_paused {
++                    if self.link.inflight_bytes() == 0 {
++                        self.ctl.note_idle(now);
++                    }
++                    return Ok(ControlFlow::Continue(()));
++                }
+                 if let Some(reason) = self.ctl.on_ack(now, &mut self.link) {
+                     tracing::debug!(
+                         ?reason,
+@@ -667,6 +685,7 @@ impl Session {
+                     }
+                 }
+             }
++            ClientMsg::RequestKeyframe if self.video_paused => {}
+             ClientMsg::RequestKeyframe => {
+                 self.want_keyframe = true;
+                 // A still screen has no capture pending, so answer with the
+@@ -676,6 +695,11 @@ impl Session {
+                     self.next_refine_at = Instant::now();
+                 }
+             }
++            ClientMsg::Key { .. }
++            | ClientMsg::PointerMotion { .. }
++            | ClientMsg::PointerButton { .. }
++            | ClientMsg::PointerAxis { .. }
++                if self.video_paused => {}
+             ClientMsg::Key { keycode, pressed } => self.inject(InputCmd::Key {
+                 code: keycode,
+                 pressed,
+@@ -705,7 +729,16 @@ impl Session {
+                 width,
+                 height,
+                 scale,
+-            } => self.resize(width, height, scale).await?,
++            } => {
++                if self.pause_supported && width == 0 && height == 0 {
++                    self.pause_video();
++                } else if width > 0 && height > 0 {
++                    self.resize(width, height, scale).await?;
++                    if self.video_paused {
++                        self.resume_video()?;
++                    }
++                }
++            }
+             ClientMsg::Ping { t } => self.writer.send(
+                 ServerMsg::Pong {
+                     t,
+@@ -737,6 +770,36 @@ impl Session {
+         Ok(ControlFlow::Continue(()))
+     }
+ 
++    fn pause_video(&mut self) {
++        if self.video_paused {
++            return;
++        }
++        self.inject(InputCmd::ReleaseAll);
++        self.video_paused = true;
++        self.pending = None;
++        self.last_frame = None;
++        self.refines = MAX_REFINES;
++        if self.link.inflight_bytes() == 0 {
++            self.ctl.note_idle(Instant::now());
++        }
++        tracing::info!(frame_id = self.frame_id, "viewport video paused");
++    }
++
++    fn resume_video(&mut self) -> Result<()> {
++        self.video_paused = false;
++        self.want_keyframe = true;
++        self.pending = None;
++        self.last_frame = None;
++        self.blocked_noted = false;
++        self.next_send_at = Instant::now();
++        // Demand a full fresh frame even when the desktop has no damage.
++        self.capturer().recapture()?;
++        self.capture_asked = true;
++        tracing::info!(frame_id = self.frame_id, width = self.stream.0, height = self.stream.1,
++            chroma = ?self.chroma, max_fps = self.max_fps, "viewport video resumed");
++        Ok(())
++    }
++
+     /// Forward an input event; a dead input thread ends the session elsewhere.
+     fn inject(&self, cmd: InputCmd) {
+         if let Some(input) = &self.output.input {
+@@ -892,6 +955,10 @@ impl Session {
+     fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
+         match ev {
+             Some(Incoming::Frame(image)) => {
++                if self.video_paused {
++                    self.capture_asked = false;
++                    return Ok(ControlFlow::Continue(()));
++                }
+                 if self.require_shm && !image.buffer.is_shm() {
+                     return Ok(ControlFlow::Continue(()));
+                 }
+@@ -968,6 +1035,9 @@ impl Session {
+     /// Encode and queue the pending frame if the link has room and the pace
+     /// slot is due, then ask the capture thread for the next one.
+     fn pump_encoder(&mut self) -> Result<()> {
++        if self.video_paused {
++            return Ok(());
++        }
+         let now = Instant::now();
+         // Only a wait on the byte cap is congestion; count it once per
+         // frame. A wait on the pace timer or the writer queue is not (the
+@@ -1067,7 +1137,8 @@ impl Session {
+     }
+ 
+     fn can_refine(&self) -> bool {
+-        self.pending.is_none()
++        !self.video_paused
++            && self.pending.is_none()
+             && self.last_frame.is_some()
+             && self.refines < MAX_REFINES
+             && self.link_has_room()

@@ -45,6 +45,44 @@ if (args is ["--review-prepare-ui", var staleAddress])
     return;
 }
 
+// T15's isolated native window check receives consent through stdin.
+if (args is ["--t15-pair"])
+{
+    using var instance = LinkCredentialStore.AcquireInstanceLock();
+    if (LinkCredentialStore.Load() is not null) throw new InvalidOperationException("Existing link must remain untouched.");
+    var address = Console.ReadLine() ?? throw new InvalidDataException("Missing address.");
+    var fingerprint = Console.ReadLine() ?? throw new InvalidDataException("Missing fingerprint.");
+    var code = Console.ReadLine() ?? throw new InvalidDataException("Missing consent.");
+    var linked = SecureControl.CreateCredential(address, fingerprint);
+    await SecureControl.PairAsync(linked, code, CancellationToken.None);
+    try
+    {
+        LinkCredentialStore.Save(linked);
+        await SecureControl.AuthenticateAsync(linked, CancellationToken.None);
+    }
+    catch
+    {
+        try { await SecureControl.RevokeAsync(linked, CancellationToken.None); }
+        finally { LinkCredentialStore.Delete(); }
+        throw;
+    }
+    Console.WriteLine("PASS isolated T15 link stored and authenticated");
+    return;
+}
+if (args is ["--t15-revoke", var expectedFingerprint])
+{
+    using var instance = LinkCredentialStore.AcquireInstanceLock();
+    var linked = LinkCredentialStore.Load();
+    if (linked is null) return;
+    if (!string.Equals(linked.HostFingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException("Unexpected credential; refusing cleanup.");
+    try { await SecureControl.RevokeAsync(linked, CancellationToken.None); }
+    catch (SecureControlException error) when (error.Unauthorized) { }
+    LinkCredentialStore.Delete();
+    Console.WriteLine("PASS isolated T15 link revoked and removed");
+    return;
+}
+
 // Run while the isolated T7 host and the real WPF test pairing are active.
 // Do not expose or modify the user's stored credential.
 var credential = LinkCredentialStore.Load() ?? throw new InvalidOperationException("No test link stored.");
