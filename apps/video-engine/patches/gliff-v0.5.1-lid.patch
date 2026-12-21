@@ -1,0 +1,145 @@
+diff --git i/crates/gliff-server/src/main.rs w/crates/gliff-server/src/main.rs
+index cf38bac..3a74eec 100644
+--- i/crates/gliff-server/src/main.rs
++++ w/crates/gliff-server/src/main.rs
+@@ -68,6 +68,9 @@ struct Cli {
+     /// Transfer the existing desktop with po-link workspace recovery.
+     #[arg(long, requires = "interactive")]
+     continuity: bool,
++    /// Keep the unlocked remote session usable when the physical lid closes.
++    #[arg(long, requires = "continuity")]
++    lid_continuity: bool,
+     /// Maximum bitrate in bits per second (default: derived from size). The
+     /// server adapts below it when the link shows queueing.
+     #[arg(long)]
+@@ -122,6 +125,7 @@ fn main() -> Result<()> {
+         strict_video: cli.video_only || cli.interactive,
+         interactive: cli.interactive,
+         continuity: cli.continuity,
++        lid_continuity: cli.lid_continuity,
+         video: gliff_sw::VideoMode::resolve(cli.video.as_deref()),
+         full_chroma: cli.full_chroma,
+         capture: hypr_capture::CaptureMode::resolve(cli.capture.as_deref()),
+diff --git i/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
+index f246144..6a5d974 100644
+--- i/crates/gliff-server/src/session.rs
++++ w/crates/gliff-server/src/session.rs
+@@ -44,6 +44,7 @@ pub struct Config {
+     pub strict_video: bool,
+     pub interactive: bool,
+     pub continuity: bool,
++    pub lid_continuity: bool,
+     pub video: VideoMode,
+     /// Dual-stream 4:4:4 on the CPU tier too (it defaults to Single420).
+     pub full_chroma: bool,
+@@ -312,8 +313,16 @@ where
+         cursor_shape_id: 0,
+     };
+ 
++    let mut lid_guard: Option<LidGuard> = None;
++    let mut lid_watch = tokio::time::interval(Duration::from_millis(250));
+     loop {
+         let flow = tokio::select! {
++            _ = lid_watch.tick(), if lid_guard.is_some() => {
++                if lid_guard.as_mut().unwrap().child.try_wait()?.is_some() {
++                    anyhow::bail!("lid continuity ended");
++                }
++                ControlFlow::Continue(())
++            }
+             msg = msg_rx.recv() => match msg {
+                 Some(Inbound::Msg(msg)) => session.on_client_msg(msg).await?,
+                 Some(Inbound::Clipboard(_, _)) if cfg.strict_video => ControlFlow::Continue(()),
+@@ -395,9 +404,13 @@ where
+             break;
+         }
+         session.pump_encoder()?;
++        if cfg.lid_continuity && session.frame_id > 0 && lid_guard.is_none() {
++            lid_guard = Some(LidGuard::start(&session.instance, &session.output.name)?);
++        }
+     }
+ 
+     // Dropping the session ends it in order; see `impl Drop for Session`.
++    drop(lid_guard);
+     drop(session);
+     Ok(())
+ }
+@@ -1911,6 +1924,71 @@ fn setup_output_with_locks(
+     Ok(output)
+ }
+ 
++/// Own the conditional lid binding only while a real stream is active.
++/// The helper also observes the host's independently owned transport lease.
++struct LidGuard {
++    child: std::process::Child,
++    signature: String,
++    name: String,
++    directory: String,
++}
++
++impl LidGuard {
++    fn start(instance: &hypr_ipc::Instance, name: &str) -> Result<Self> {
++        let script = std::env::var("PO_LINK_LID_SCRIPT").context("missing lid helper")?;
++        let directory =
++            std::env::var("PO_LINK_LID_LEASE_DIR").context("missing transport lease")?;
++        let child = std::process::Command::new("/usr/bin/python3")
++            .args([
++                "-c",
++                &script,
++                "guard",
++                &instance.signature,
++                name,
++                &directory,
++            ])
++            .stdin(std::process::Stdio::piped())
++            .stdout(std::process::Stdio::null())
++            .spawn()
++            .context("start lid continuity helper")?;
++        Ok(Self {
++            child,
++            signature: instance.signature.clone(),
++            name: name.to_owned(),
++            directory,
++        })
++    }
++}
++
++impl Drop for LidGuard {
++    fn drop(&mut self) {
++        // EOF revokes the engine lease, including when the process dies.
++        drop(self.child.stdin.take());
++        if !self.child.wait().is_ok_and(|status| status.success()) {
++            // An unexpectedly terminated helper cannot leave a skipped lid lock
++            // in effect. The independent transport lease has already ended or
++            // the server is now closing the remote session.
++            if let Ok(script) = std::env::var("PO_LINK_LID_SCRIPT") {
++                let result = std::process::Command::new("/usr/bin/python3")
++                    .args([
++                        "-c",
++                        &script,
++                        "release",
++                        &self.signature,
++                        &self.name,
++                        &self.directory,
++                    ])
++                    .stdin(std::process::Stdio::null())
++                    .stdout(std::process::Stdio::null())
++                    .status();
++                if !result.is_ok_and(|status| status.success()) {
++                    tracing::error!("could not restore lid lock policy");
++                }
++            }
++        }
++    }
++}
++
+ fn workspace_action(instance: &hypr_ipc::Instance, name: &str, action: &str) -> Result<()> {
+     let script = std::env::var("PO_LINK_WORKSPACE_SCRIPT").context("missing workspace helper")?;
+     let status = std::process::Command::new("/usr/bin/python3")
+@@ -2490,6 +2568,7 @@ mod tests {
+             strict_video: false,
+             interactive: false,
+             continuity: false,
++            lid_continuity: false,
+             video: VideoMode::Cpu,
+             full_chroma: false,
+             capture: CaptureMode::Auto,

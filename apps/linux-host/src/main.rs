@@ -1,4 +1,5 @@
 mod lan;
+mod power;
 mod protocol;
 mod security;
 mod video;
@@ -133,12 +134,22 @@ fn run(
     path: PathBuf,
     lan_address: Option<lan::LanAddress>,
     state_dir: Option<PathBuf>,
+    inhibit_lid: bool,
 ) -> io::Result<()> {
     install_signal_handlers()?;
+    // Declare before session state so it survives ordered engine/workspace teardown.
+    let lid_inhibitor = inhibit_lid
+        .then(power::inhibit_lid)
+        .transpose()
+        .map_err(|error| {
+            io::Error::new(error.kind(), format!("lid inhibitor unavailable: {error}"))
+        })?;
     let socket = Socket::bind(path)?;
     let network = lan_address.map(lan::Lan::bind).transpose()?;
     let mut security = match (lan_address, state_dir) {
-        (Some(scope), Some(directory)) => Some(security::Security::bind(scope, directory)?),
+        (Some(scope), Some(directory)) => {
+            Some(security::Security::bind(scope, directory, inhibit_lid)?)
+        }
         _ => None,
     };
     println!("po-link-host ready (protocol v{})", protocol::VERSION);
@@ -162,7 +173,9 @@ fn run(
             Err(error) => return Err(error),
         }
     }
+    drop(security);
     drop(socket);
+    drop(lid_inhibitor);
     println!("po-link-host stopped");
     Ok(())
 }
@@ -172,10 +185,14 @@ fn run_from_arguments() -> io::Result<()> {
     let invalid = || {
         io::Error::new(
         io::ErrorKind::InvalidInput,
-            "usage: po-link-host --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke",
+            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke",
     )
     };
-    let flag = args.next().ok_or_else(invalid)?;
+    let mut flag = args.next().ok_or_else(invalid)?;
+    let inhibit_lid = flag == "--inhibit-lid";
+    if inhibit_lid {
+        flag = args.next().ok_or_else(invalid)?;
+    }
     let path = args.next().ok_or_else(invalid)?;
     if flag != "--socket" || !Path::new(&path).is_absolute() {
         return Err(invalid());
@@ -184,7 +201,7 @@ fn run_from_arguments() -> io::Result<()> {
         None => (None, None),
         Some(flag) if flag == "--local" => {
             let command = args.next().ok_or_else(invalid)?;
-            if args.next().is_some() {
+            if inhibit_lid || args.next().is_some() {
                 return Err(invalid());
             }
             return security::local_command(
@@ -210,7 +227,7 @@ fn run_from_arguments() -> io::Result<()> {
         }
         _ => return Err(invalid()),
     };
-    run(PathBuf::from(path), network, state_dir)
+    run(PathBuf::from(path), network, state_dir, inhibit_lid)
 }
 fn main() -> std::process::ExitCode {
     match run_from_arguments() {

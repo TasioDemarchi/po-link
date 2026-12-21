@@ -1,4 +1,4 @@
-use crate::STOP;
+use crate::{power::LidLease, STOP};
 use rustls::ServerConnection;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -16,15 +16,35 @@ use std::time::{Duration, Instant};
 pub struct Engine {
     child: Child,
     pipe: UnixStream,
+    interactive: bool,
+    lid_lease: Option<LidLease>,
 }
 
 impl Engine {
-    pub fn start(binary: &Path, fps: u32, interactive: bool) -> io::Result<Self> {
+    pub fn start(binary: &Path, fps: u32, interactive: bool, lid_policy: bool) -> io::Result<Self> {
         let (pipe, child_pipe) = UnixStream::pair()?;
         pipe.set_nonblocking(true)?;
         let input = OwnedFd::from(child_pipe.try_clone()?);
         let output = OwnedFd::from(child_pipe);
-        let child = Command::new(binary)
+        let lid_lease = (interactive && lid_policy)
+            .then(LidLease::acquire)
+            .transpose()?;
+        let mut command = Command::new(binary);
+        command
+            .env_remove("PO_LINK_LID_LEASE_DIR")
+            .env_remove("PO_LINK_LID_SCRIPT");
+        if let Some(lease) = &lid_lease {
+            command
+                .arg("--lid-continuity")
+                .env("PO_LINK_LID_LEASE_DIR", lease.directory())
+                .env("PO_LINK_LID_SCRIPT", include_str!("lid_policy.py"));
+        }
+        if interactive {
+            command
+                .arg("--continuity")
+                .env("PO_LINK_WORKSPACE_SCRIPT", include_str!("workspaces.py"));
+        }
+        let child = command
             .args([
                 "--stdio",
                 "--headless",
@@ -44,7 +64,12 @@ impl Engine {
             .stdout(Stdio::from(output))
             .stderr(Stdio::inherit())
             .spawn()?;
-        Ok(Self { child, pipe })
+        Ok(Self {
+            child,
+            pipe,
+            interactive,
+            lid_lease,
+        })
     }
 
     pub fn serve(mut self, mut tls: ServerConnection, mut socket: TcpStream) -> Session {
@@ -54,6 +79,9 @@ impl Engine {
             let result = socket
                 .set_nonblocking(true)
                 .and_then(|()| relay(&mut tls, &mut socket, &mut self.pipe, &stop));
+            if let Some(lease) = &mut self.lid_lease {
+                lease.release();
+            }
             if let Err(error) = result {
                 eprintln!("video connection ended: {:?}", error.kind());
             }
@@ -67,9 +95,12 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        if let Some(lease) = &mut self.lid_lease {
+            lease.release();
+        }
         let _ = self.pipe.shutdown(std::net::Shutdown::Both);
         // Closing the protocol channel gives Gliff a chance to remove its output.
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(if self.interactive { 45 } else { 2 });
         loop {
             if self.child.try_wait().ok().flatten().is_some() {
                 return;

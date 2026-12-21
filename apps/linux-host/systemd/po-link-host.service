@@ -4,12 +4,13 @@ PartOf=graphical-session.target
 
 [Service]
 Type=exec
-ExecStart=%h/.local/bin/po-link-host --socket %t/po-link/control.sock
+ExecStart=%h/.local/bin/po-link-host --inhibit-lid --socket %t/po-link/control.sock
 RuntimeDirectory=po-link
 RuntimeDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
-TimeoutStopSec=5s
+KillMode=mixed
+TimeoutStopSec=60s
 
 [Install]
 WantedBy=graphical-session.target

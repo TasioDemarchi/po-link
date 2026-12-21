@@ -225,10 +225,11 @@ pub struct Security {
     scope: LanAddress,
     engine: Option<PathBuf>,
     video: Option<video::Session>,
+    lid_policy: bool,
 }
 
 impl Security {
-    pub fn bind(scope: LanAddress, directory: PathBuf) -> io::Result<Self> {
+    pub fn bind(scope: LanAddress, directory: PathBuf, lid_policy: bool) -> io::Result<Self> {
         let store = Store::open(directory)?;
         let identity = store.load()?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -263,6 +264,7 @@ impl Security {
             scope,
             engine,
             video: None,
+            lid_policy,
         })
     }
 
@@ -396,7 +398,10 @@ impl Security {
                 return protocol::error("video_busy");
             }
             self.video.take();
-            match video::Engine::start(binary, fps, interactive) {
+            if !crate::power::desktop_unlocked() {
+                return protocol::error("video_unavailable");
+            }
+            match video::Engine::start(binary, fps, interactive, self.lid_policy) {
                 Ok(started) => {
                     *engine = Some(started);
                     json!({"version":1,"type":if interactive { "interactive_opened" } else { "video_opened" }})

@@ -96,3 +96,13 @@ journalctl --user -u po-link-t5-validation --no-pager
 ```
 
 La prueba local anterior puede consultar el socket de esta unidad. systemd elimina su directorio de ejecución al detenerla. El servicio permanece en estado idle hasta que se integren las tareas de conexión y video.
+
+## Continuidad de workspaces (T13)
+
+Las sesiones interactivas requieren el parche Gliff T13 descrito en [motor de video](../video-engine/README.md). El host incorpora el helper `src/workspaces.py`. Se conserva un snapshot por instancia Hyprland en `$XDG_RUNTIME_DIR/po-link-workspaces/`, dentro de un directorio privado. Una recuperación pendiente impide iniciar otro traslado. Si el cierre normal falla, recuperar localmente después de terminar el motor y sus hilos de captura siguiendo [el procedimiento T13](../../docs/h4-t13-workspaces.md). La unidad de usuario da 60 segundos para la parada ordenada y emplea `KillMode=mixed` para que el host pueda coordinar el cierre del motor antes de la terminación forzada del grupo. La instalación definitiva de la unidad corresponde a T19.
+
+## Energía y tapa (T14)
+
+La unidad de usuario inicia el host con `--inhibit-lid`. En una ejecución de desarrollo explícita, usar el flag antes de `--socket` si se quiere probar esa política. El host utiliza `libsystemd` (systemd 262 en el equipo de referencia) para adquirir un descriptor de inhibición de logind `handle-lid-switch`, modo `block`. Liberar el descriptor restaura la política de logind previa; no se escriben archivos de configuración de energía. Si el inhibidor es solicitado y no se puede adquirir, el host informa el error y termina al iniciar.
+
+El cierre de tapa sin bloqueo se limita a una sesión interactiva autenticada y con video ya activo; las aperturas con Omarchy bloqueado se rechazan. Mantener la tapa abierta durante ensayos de detención y de recuperación local, salvo una prueba física coordinada. Para detalles y procedimiento de prueba independiente, consultar [T14](../../docs/h4-t14-energia-tapa.md).

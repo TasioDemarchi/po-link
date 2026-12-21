@@ -34,3 +34,11 @@ El botón de estadísticas de la barra del renderizador alterna Oculto → Bási
 ## Correcciones de revisión H3
 
 Después de los parches T12 Windows, aplicar [correcciones H3](patches/gliff-win-v0.6.0-h3-review.patch) mediante `git apply --check` y `git apply`. El lanzador po-link fija `--super-l chord` (Win+L sigue siendo local y el acorde Ctrl+Alt+L envía Super+L remoto) y `--sharp-colour`; los controles correspondientes quedan deshabilitados, incluso si la configuración guardada contiene elecciones incompatibles. El servidor interactivo sigue exigiendo Dual420. La carpeta de configuración y estadísticas de cada proceso se elimina al terminar o al fallar el inicio. Los comprobadores de integración fijan `PO_LINK_VIDEO_STATS_DIR` a su directorio de evidencia existente para conservar las estadísticas finales fuera de la carpeta que se elimina.
+
+## Ampliación T13 (continuidad de workspaces)
+
+En Linux, después de los parches T9/T10/T11, aplicar [workspaces](patches/gliff-v0.5.1-workspaces.patch) con `git apply --check` y `git apply`. Reconstruir el servidor y `po-link-host`. El host pasa `--continuity` exclusivamente al abrir una sesión `interactive_open` autenticada y entrega el helper Python incorporado al binario. Se requiere Python 3, el IPC Hyprland 0.57 y el estado Omarchy existente. El servidor prepara el snapshot antes de crear la salida headless, traslada el escritorio después de verificarla y ejecuta la recuperación al liberar captura e input. Véase [T13](../../docs/h4-t13-workspaces.md) para comandos de recuperación local y alcance de las pruebas.
+
+## Ampliación T14 (tapa y bloqueo)
+
+Después del parche T13, aplicar [tapa](patches/gliff-v0.5.1-lid.patch) con `git apply --check` y `git apply`; reconstruir el servidor y el host. El host con `--inhibit-lid` concede al motor interactivo autenticado una concesión temporal de transporte y pasa `--lid-continuity`. Gliff activa el helper de tapa solo tras comenzar a emitir cuadros, y lo cierra antes de restaurar la salida. El helper termina la sesión si Omarchy se bloquea y revierte el binding de tapa al liberar la concesión. Véase [T14](../../docs/h4-t14-energia-tapa.md).

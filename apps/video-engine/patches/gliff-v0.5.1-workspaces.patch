@@ -1,0 +1,129 @@
+diff --git i/crates/gliff-server/src/main.rs w/crates/gliff-server/src/main.rs
+index 1eaaf0d..cf38bac 100644
+--- i/crates/gliff-server/src/main.rs
++++ w/crates/gliff-server/src/main.rs
+@@ -65,6 +65,9 @@ struct Cli {
+     /// Require native VA-API Dual420 with keyboard and pointer, without clipboard.
+     #[arg(long, requires_all = ["stdio", "headless"], conflicts_with = "video_only")]
+     interactive: bool,
++    /// Transfer the existing desktop with po-link workspace recovery.
++    #[arg(long, requires = "interactive")]
++    continuity: bool,
+     /// Maximum bitrate in bits per second (default: derived from size). The
+     /// server adapts below it when the link shows queueing.
+     #[arg(long)]
+@@ -118,6 +121,7 @@ fn main() -> Result<()> {
+         max_fps: cli.max_fps.parse()?,
+         strict_video: cli.video_only || cli.interactive,
+         interactive: cli.interactive,
++        continuity: cli.continuity,
+         video: gliff_sw::VideoMode::resolve(cli.video.as_deref()),
+         full_chroma: cli.full_chroma,
+         capture: hypr_capture::CaptureMode::resolve(cli.capture.as_deref()),
+diff --git i/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
+index 314e690..f246144 100644
+--- i/crates/gliff-server/src/session.rs
++++ w/crates/gliff-server/src/session.rs
+@@ -43,6 +43,7 @@ pub struct Config {
+     pub max_fps: u32,
+     pub strict_video: bool,
+     pub interactive: bool,
++    pub continuity: bool,
+     pub video: VideoMode,
+     /// Dual-stream 4:4:4 on the CPU tier too (it defaults to Single420).
+     pub full_chroma: bool,
+@@ -1700,6 +1701,7 @@ struct SessionOutput {
+     awake: Option<KeepAwake>,
+     /// Keeps other sessions off a headless output's name until it is gone.
+     _claim: Option<std::fs::File>,
++    continuity: bool,
+ }
+ 
+ impl SessionOutput {
+@@ -1723,7 +1725,13 @@ impl Drop for SessionOutput {
+         // DPMS request finishes while we still own the monitor.
+         drop(self.awake.take());
+         if let Some(instance) = &self.headless {
+-            let _ = instance.remove_output(&self.name);
++            if self.continuity {
++                if let Err(error) = workspace_action(instance, &self.name, "recover") {
++                    tracing::error!(%error, "workspace recovery failed; local snapshot retained");
++                }
++            } else {
++                let _ = instance.remove_output(&self.name);
++            }
+         }
+     }
+ }
+@@ -1818,6 +1826,7 @@ fn setup_output_with_locks(
+                 headless: None,
+                 awake: None,
+                 _claim: None,
++                continuity: false,
+             });
+         }
+         tracing::info!("no enabled monitor to mirror; creating a headless output");
+@@ -1831,13 +1840,21 @@ fn setup_output_with_locks(
+             .monitors()
+             .map(|mons| mons.into_iter().map(|m| m.name).collect())
+     })?;
++    if cfg.continuity {
++        workspace_action(instance, &requested, "prepare")?;
++    }
+     let (wait, timed_out) = match instance.create_headless_output(&requested) {
+         Ok(()) => (Duration::from_secs(1), None),
+         Err(e) if creation_may_complete(&e) => {
+             tracing::warn!(error = %e, "headless request timed out; waiting for its named output");
+             (Duration::from_secs(10), Some(e))
+         }
+-        Err(e) => return Err(e).context("create headless output"),
++        Err(e) => {
++            if cfg.continuity {
++                workspace_action(instance, &requested, "recover")?;
++            }
++            return Err(e).context("create headless output");
++        }
+     };
+     // Own cleanup immediately, including timeouts while polling. Never adopt
+     // another session's output or a physical monitor hotplugged during setup.
+@@ -1849,6 +1866,7 @@ fn setup_output_with_locks(
+         headless: Some(instance.clone()),
+         awake: None,
+         _claim: Some(claim),
++        continuity: cfg.continuity,
+     };
+     wait_for_output(&output.name, wait, || {
+         instance
+@@ -1887,9 +1905,24 @@ fn setup_output_with_locks(
+     output.scale = scale;
+     // An output added while the remote sleeps comes up switched off.
+     output.awake = Some(KeepAwake::start(instance.clone(), output.name.clone())?);
++    if output.continuity {
++        workspace_action(instance, &output.name, "enter")?;
++    }
+     Ok(output)
+ }
+ 
++fn workspace_action(instance: &hypr_ipc::Instance, name: &str, action: &str) -> Result<()> {
++    let script = std::env::var("PO_LINK_WORKSPACE_SCRIPT").context("missing workspace helper")?;
++    let status = std::process::Command::new("/usr/bin/python3")
++        .args(["-c", &script, action, &instance.signature, name])
++        .stdin(std::process::Stdio::null())
++        .stdout(std::process::Stdio::null())
++        .status()
++        .context("run workspace helper")?;
++    anyhow::ensure!(status.success(), "workspace {action} failed");
++    Ok(())
++}
++
+ /// The lowest `gliff-N` no screen uses and no other session holds. A session
+ /// started alone always gets the same name, so a monitor rule can name the
+ /// output, and a desktop that remembers screens by name, such as Omarchy
+@@ -2456,6 +2489,7 @@ mod tests {
+             max_fps: 60,
+             strict_video: false,
+             interactive: false,
++            continuity: false,
+             video: VideoMode::Cpu,
+             full_chroma: false,
+             capture: CaptureMode::Auto,
