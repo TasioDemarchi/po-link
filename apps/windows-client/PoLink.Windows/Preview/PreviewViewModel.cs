@@ -36,10 +36,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool Fps60 { get => videoFps == 60; set { if (value) SetVideoFps(60); } }
     public string PreferencesStatus { get; private set; } = "";
     public bool HasPreferencesStatus => PreferencesStatus.Length != 0;
-    public bool CanOpenVideo => IsLive && linked && credential is not null && videoSession is null && CanProbe;
+    public bool CanOpenVideo => IsLive && linked && credential is { CancellationPending: false } && videoSession is null && CanProbe;
     public bool VideoOpen => videoSession is not null;
     public string VideoStatus { get; private set; } = "";
     private string? confirmedAddress;
+    private bool approvalPairAttempt;
     public string PairFingerprint { get; set; } = "";
     public string PairCode { get; set; } = "";
     public string LinkStatus { get; private set; } = "";
@@ -60,11 +61,14 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool HasLink => IsPreview ? linked : credential is not null;
     public string LinkFingerprint => IsPreview ? FullFingerprint : credential?.HostFingerprint ?? "";
     public bool CanConfigure => IsPreview || (CanProbe && !VideoOpen);
-    public bool CanManageLink => IsPreview || (credential is not null && CanProbe && !VideoOpen);
-    public string ConnectLabel => "Conectar";
+    public bool CanManageLink => IsPreview || (credential is { CancellationPending: false } && CanProbe && !VideoOpen);
+    public bool CancellationPending => credential?.CancellationPending == true;
+    public string ConnectLabel => CancellationPending ? "Reintentar cancelación" : "Conectar";
     public bool CanConnect => IsPreview || (credential is not null && CanProbe && !VideoOpen);
     public bool CanConnectManually => IsLive && credential is not null && CanProbe &&
         Home is HomeState.Unavailable or HomeState.Error;
+    public string ManualConnectLabel => CancellationPending ? "Cancelar por IP" : "Conectar por IP";
+    public string ManualConnectDescription => CancellationPending ? "Reintentar cancelación por IP manual" : "Conectar por IP manual";
     public string AvailableLabel => IsPreview ? "Disponible" : "Autorizado";
     public string ConnectingLabel => IsPreview ? "Negociando sesión segura en LAN…" : LinkStatus;
     public string LanLabel => IsPreview ? "Solo red local (LAN) · Demo" : "Solo red local (LAN)";
@@ -86,7 +90,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public string FullFingerprint => "4F:9A:2C:8E:11:B7";
     public string NetworkDescription => IsPreview ? $"Ethernet · {Address}" : $"{credential?.Address} · TLS 1.3";
     public string IdentityDescription => $"{Address} · Huella {Fingerprint}";
-    public string LinkDescription => IsPreview ? (linked ? $"Huella {Fingerprint} · Vinculado" : "Sin dispositivo vinculado") : credential is null ? "Sin vínculo guardado" : $"{credential.Address} · {(linked ? "Verificado" : "Pendiente de comprobar")}";
+    public string LinkDescription => IsPreview ? (linked ? $"Huella {Fingerprint} · Vinculado" : "Sin dispositivo vinculado") : credential is null ? "Sin vínculo guardado" : $"{credential.Address} · {(CancellationPending ? "Cancelación pendiente" : linked ? "Verificado" : "Pendiente de comprobar")}";
     public string ErrorDescription => IsPreview ? $"Tiempo de espera agotado al iniciar sesión ({Address})." : LinkStatus;
     public string EmptyDescription => IsLive && !string.IsNullOrEmpty(LinkStatus) ? LinkStatus : "Vinculá tu notebook Omarchy en la misma red local (LAN).";
     public string UnavailableDescription => IsPreview ? "Sin respuesta en la red local" : LinkStatus;
@@ -309,7 +313,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             if (credential is not null)
             {
                 Home = HomeState.Unavailable;
-                LinkStatus = "Vínculo guardado. Listo para conectar.";
+                LinkStatus = CancellationPending ? "Cancelación pendiente. Se reintentará al recuperar la red." : "Vínculo guardado. Listo para conectar.";
                 address = credential.Address;
                 manualAddress = credential.Address;
             }
@@ -324,6 +328,35 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public void StartLiveConnection()
     {
         if (IsLive && credential is not null) _ = RunLinkActionAsync(false, openVideo: AutoConnect);
+    }
+
+    public bool TryCancelPairing(bool includeUncertain = false)
+    {
+        var waiting = Pair == PairState.Waiting && networkOperation is not null;
+        var uncertain = includeUncertain && approvalPairAttempt && credential is not null && !linked;
+        if (!IsLive || Screen != PreviewScreen.Pair || (!waiting && !uncertain))
+            return true;
+        // Persist cancellation before signalling the in-flight poll. Closing the
+        // application or losing the network cannot turn it into a usable link.
+        if (credential is { CancellationPending: false } candidate)
+        {
+            try
+            {
+                var cancelled = candidate with { CancellationPending = true };
+                LinkCredentialStore.Save(cancelled);
+                credential = cancelled;
+            }
+            catch (Exception error) when (IsControlError(error))
+            {
+                LanStatus = "No se pudo guardar la cancelación. Reintentá.";
+                Notify();
+                return false;
+            }
+        }
+        networkOperation?.Cancel();
+        LanStatus = "Cancelando solicitud…";
+        Notify();
+        return true;
     }
 
     public void CancelNetwork()
@@ -386,9 +419,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         if (IsLive && Screen == PreviewScreen.Pair && Pair == PairState.Waiting && networkOperation is not null)
         {
-            networkOperation.Cancel();
-            LanStatus = "Cancelando solicitud…";
-            Notify();
+            TryCancelPairing();
             return;
         }
         timer.Stop();
@@ -399,6 +430,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         {
             Home = linked ? HomeState.Available : credential is not null ? HomeState.Unavailable : HomeState.Empty;
             if (IsLive && linked) connectionTimer.Start();
+            else if (IsLive && CancellationPending)
+            {
+                LinkStatus = "Cancelación pendiente. Se reintentará al recuperar la red.";
+                connectionTimer.Start();
+            }
             else if (IsLive && credential is not null && Home == HomeState.Unavailable) LinkStatus = "Conexión pendiente. Seleccioná Conectar para reintentar.";
         }
         if (screen == PreviewScreen.Pair) Pair = PairState.Discovery;
@@ -454,7 +490,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             return;
         }
         CancelNetwork();
-        if (action == "Cancel") { NavigateTo(PreviewScreen.Home); return; }
+        if (action == "Cancel")
+        {
+            if (TryCancelPairing(includeUncertain: true)) NavigateTo(PreviewScreen.Home);
+            return;
+        }
         if (action == "Finish") { NavigateTo(PreviewScreen.Home); return; }
         if (action == "Authorize" && CanAuthorize)
         {
@@ -540,7 +580,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         networkOperation = operation;
         var saved = false;
         LinkCredential? candidate = null;
-        if (enrollment is not null) Pair = PairState.Waiting;
+        approvalPairAttempt = enrollment is not null;
+        if (approvalPairAttempt) Pair = PairState.Waiting;
         LanStatus = "Estableciendo canal seguro…";
         Notify();
         try
@@ -574,31 +615,26 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         catch (Exception error) when (IsControlError(error))
         {
             var discard = saved && error is SecureControlException or AuthenticationException;
-            if (enrollment is not null && saved && candidate is not null)
+            if (credential is { CancellationPending: true } cancelled)
             {
-                // Cancel the exact candidate. If the final poll already committed,
-                // keep its DPAPI credential so normal authentication can reconcile.
+                discard = false;
+                try
+                {
+                    await SecureControl.ReconcileCancellationAsync(cancelled, CancellationToken.None);
+                    discard = true;
+                }
+                catch (Exception cleanup) when (IsControlError(cleanup)) { }
+            }
+            else if (enrollment is not null && saved && candidate is not null && !discard)
+            {
+                // Preserve an uncertain final approval unless a pinned response
+                // definitively confirms that the candidate was never committed.
                 try
                 {
                     await SecureControl.CancelApprovalAsync(candidate, CancellationToken.None);
                     discard = true;
                 }
-                catch (Exception cleanup) when (IsControlError(cleanup))
-                {
-                    if (cleanup is SecureControlException { Code: "already_linked" })
-                    {
-                        discard = false;
-                        if (operation.IsCancellationRequested)
-                        {
-                            try
-                            {
-                                await SecureControl.RevokeAsync(candidate, CancellationToken.None);
-                                discard = true;
-                            }
-                            catch (Exception revoke) when (IsControlError(revoke)) { }
-                        }
-                    }
-                }
+                catch (Exception cleanup) when (IsControlError(cleanup)) { }
             }
             if (discard)
             {
@@ -610,7 +646,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             LanStatus = ControlErrorMessage(error);
             if (credential is not null)
             {
-                LinkStatus = "Resultado incierto. Comprobá el vínculo guardado desde el inicio.";
+                LinkStatus = CancellationPending ? "Cancelación pendiente. Se reintentará al recuperar la red." :
+                    "Resultado incierto. Comprobá el vínculo guardado desde el inicio.";
                 LanStatus = LinkStatus;
             }
             if (enrollment is not null && operation.IsCancellationRequested)
@@ -622,6 +659,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private async Task RunLinkActionAsync(bool revoke, bool monitor = false, string? manualTarget = null, bool openVideo = false)
     {
         if (credential is null || networkOperation is not null) return;
+        if (CancellationPending)
+        {
+            await RunPairCancellationAsync(manualTarget);
+            return;
+        }
         var operation = new CancellationTokenSource();
         networkOperation = operation;
         connectionTimer.Stop();
@@ -672,6 +714,36 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         finally { FinishOperation(operation); }
         if (openVideo && linked && Screen == PreviewScreen.Home && CanOpenVideo)
             StartVideo(videoFps);
+    }
+
+    private async Task RunPairCancellationAsync(string? manualTarget)
+    {
+        if (credential is not { CancellationPending: true } cancelled || networkOperation is not null) return;
+        var operation = new CancellationTokenSource();
+        networkOperation = operation;
+        connectionTimer.Stop();
+        linked = false;
+        Home = HomeState.Connecting;
+        LinkStatus = "Cancelando vínculo pendiente…";
+        Notify();
+        try
+        {
+            if (manualTarget is not null)
+                cancelled = cancelled with { Address = LanDiscovery.ParseLanAddress(manualTarget.Trim()).ToString() };
+            await SecureControl.ReconcileCancellationAsync(cancelled, operation.Token);
+            if (networkOperation != operation) return;
+            ForgetLink();
+            LinkStatus = "Vínculo cancelado.";
+            NavigateTo(PreviewScreen.Home);
+        }
+        catch (Exception error) when (IsControlError(error))
+        {
+            if (networkOperation != operation) return;
+            Home = HomeState.Unavailable;
+            LinkStatus = "Cancelación pendiente. Se reintentará al recuperar la red.";
+            connectionTimer.Start();
+        }
+        finally { FinishOperation(operation); }
     }
 
     private void ForgetLink()

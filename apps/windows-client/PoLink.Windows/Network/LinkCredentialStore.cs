@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace PoLink.Windows.Network;
 
-internal sealed record LinkCredential(string Address, string HostFingerprint, string ClientToken)
+internal sealed record LinkCredential(string Address, string HostFingerprint, string ClientToken, bool CancellationPending = false)
 {
     public override string ToString() => $"LinkCredential {{ Address = {Address} }}";
 }

@@ -444,7 +444,11 @@ impl Security {
         }
     }
 
-    fn poll_approval(&mut self, digest: [u8; 32]) -> Value {
+    fn poll_approval(
+        &mut self,
+        digest: [u8; 32],
+        desktop_unlocked: impl FnOnce() -> bool,
+    ) -> Value {
         if let Some(expected) = self.identity.client_digest {
             return if bool::from(expected.ct_eq(&digest)) {
                 json!({"version":1,"type":"paired"})
@@ -464,7 +468,8 @@ impl Security {
         }
         if !approval.approved
             || Instant::now() >= approval.expires
-            || !crate::power::desktop_unlocked()
+            || !desktop_unlocked()
+            || Instant::now() >= approval.expires
         {
             self.approval = None;
             return protocol::error("pairing_denied");
@@ -589,7 +594,7 @@ impl Security {
             return protocol::error("invalid_request");
         }
         if request.kind == "pair_poll" {
-            return self.poll_approval(digest);
+            return self.poll_approval(digest, crate::power::desktop_unlocked);
         }
         if request.kind == "pair_cancel" {
             return self.cancel_approval(digest);
@@ -740,6 +745,9 @@ pub fn local_command(path: &Path, command: &str) -> io::Result<()> {
 }
 
 #[cfg(test)]
+mod windows_race_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -757,6 +765,100 @@ mod tests {
             expires: Instant::now(),
         };
         assert!(!expired.authorizes(&code));
+    }
+
+    fn approval_server(directory: PathBuf) -> Security {
+        let store = Store::open(directory).unwrap();
+        let identity = store.load().unwrap();
+        let config = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from(identity.certificate.clone())],
+            PrivatePkcs8KeyDer::from(identity.private_key.clone()).into(),
+        )
+        .unwrap();
+        Security {
+            store,
+            identity,
+            consent: None,
+            approval: None,
+            config: Arc::new(config),
+            listener: TcpListener::bind("127.0.0.1:0").unwrap(),
+            scope: LanAddress::parse("192.168.1.1/24").unwrap(),
+            engine: None,
+            video: None,
+            lid_policy: false,
+        }
+    }
+
+    #[test]
+    fn approval_expiring_during_lock_check_cannot_commit() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut security = approval_server(directory.path().to_path_buf());
+        let token = [42; 32];
+        let digest = hash(&token);
+        let expires = Instant::now() + Duration::from_millis(100);
+        security.approval = Some(Approval {
+            digest,
+            expires,
+            notification: None,
+            approved: true,
+        });
+        let response = security.poll_approval(digest, || {
+            assert!(Instant::now() < expires);
+            std::thread::sleep(Duration::from_millis(150));
+            true
+        });
+        assert_eq!(response, protocol::error("pairing_denied"));
+        assert!(security.approval.is_none());
+        assert!(security.store.load().unwrap().client_digest.is_none());
+        let auth = json!({"version":1,"type":"authenticate","client_token":hex(&token)});
+        assert_eq!(
+            security.remote(
+                auth.to_string().as_bytes(),
+                &mut None,
+                "192.168.1.2".parse().unwrap()
+            ),
+            protocol::error("unauthorized")
+        );
+
+        let expires = Instant::now() + CONSENT_LIFETIME;
+        security.approval = Some(Approval {
+            digest,
+            expires,
+            notification: None,
+            approved: true,
+        });
+        assert_eq!(
+            security.poll_approval(digest, || false),
+            protocol::error("pairing_denied")
+        );
+        assert!(security.store.load().unwrap().client_digest.is_none());
+        security.approval = Some(Approval {
+            digest,
+            expires,
+            notification: None,
+            approved: true,
+        });
+        assert_eq!(
+            security.poll_approval(digest, || true),
+            json!({"version":1,"type":"paired"})
+        );
+        assert_eq!(security.store.load().unwrap().client_digest, Some(digest));
+        assert_eq!(
+            security.remote(
+                auth.to_string().as_bytes(),
+                &mut None,
+                "192.168.1.2".parse().unwrap()
+            ),
+            json!({"version":1,"type":"authenticated"})
+        );
     }
 
     #[test]

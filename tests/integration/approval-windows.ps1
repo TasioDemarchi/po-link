@@ -1,9 +1,10 @@
 ﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Reject','Accept','Cancel')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Reject','Accept','Cancel','CloseCancel')][string]$Phase,
     [Parameter(Mandatory)][string]$Directory,
     [string]$Dotnet,
-    [string]$CheckerDll
+    [string]$CheckerDll,
+    [string]$ClientExe
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -28,9 +29,13 @@ function Click($name){
     $pattern=[Windows.Automation.InvokePattern]::Pattern
     (Wait-Until {Find-Element $name $pattern}).GetCurrentPattern($pattern).Invoke()
 }
+function Start-App {
+    if($ClientExe){Start-Process $ClientExe}
+    else{Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'po-link.lnk')}
+    $script:app=Wait-Until {Get-Process PoLink.Windows -ErrorAction SilentlyContinue|Select-Object -First 1}
+}
 try {
-    Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'po-link.lnk')
-    $app=Wait-Until {Get-Process PoLink.Windows -ErrorAction SilentlyContinue|Select-Object -First 1}
+    Start-App
     Click 'Vincular dispositivo'
     Click 'Comprobar equipo'
     Click 'Vincular equipo'
@@ -52,6 +57,14 @@ try {
         $null=Wait-Until {Find-Element 'Vincular dispositivo'} 20
         if(Test-Path $link){throw 'Cancelled link retained'}
         'PASS cancellation removed pending credential'
+    }elseif($Phase -eq 'CloseCancel'){
+        [void]$app.CloseMainWindow()
+        if(!$app.WaitForExit(10000)){throw 'Client did not close during approval'}
+        Start-App
+        $null=Wait-Until {Find-Element 'Vincular dispositivo' ([Windows.Automation.InvokePattern]::Pattern)} 20
+        if(Test-Path $link){throw 'Close cancellation retained a completed link'}
+        if(Get-Process gliff-windows,PoLink.VideoBridge -ErrorAction SilentlyContinue){throw 'Unexpected video after close cancellation'}
+        'PASS closing pending WPF request and restarting reconciled cancellation'
     }else{
         $null=Wait-Until {Find-Element 'Solicitud de autorización rechazada, vencida o inscripción inválida.'} 115
         if(Test-Path $link){throw 'Rejected link retained'}

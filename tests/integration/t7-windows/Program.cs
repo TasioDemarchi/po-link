@@ -61,6 +61,26 @@ if (args is ["--approval-pending"])
     await ApprovalRegression.CheckPendingAsync();
     return;
 }
+if (args is ["--approval-cancel-race", var raceHost, var raceAction])
+{
+    ReviewRegression.Run(() => CancellationRegression.PrepareAsync(raceHost, raceAction is "cancel" or "late", raceAction == "late"));
+    return;
+}
+if (args is ["--approval-legacy-storage"])
+{
+    CancellationRegression.VerifyLegacyStorage();
+    return;
+}
+if (args is ["--approval-cancel-offline"])
+{
+    ReviewRegression.Run(CancellationRegression.CheckOfflineAsync);
+    return;
+}
+if (args is ["--approval-cancel-recover"])
+{
+    ReviewRegression.Run(CancellationRegression.RecoverAsync);
+    return;
+}
 if (args is ["--t15-pair"])
 {
     using var instance = LinkCredentialStore.AcquireInstanceLock();

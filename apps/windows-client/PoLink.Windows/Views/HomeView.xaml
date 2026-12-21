@@ -48,11 +48,11 @@
                     <StackPanel><TextBlock Text="No hay dispositivos vinculados" Style="{StaticResource Title}"/><TextBlock Text="{Binding EmptyDescription}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel>
                 </Border>
                 <StackPanel Grid.Row="1" Margin="0,12,0,0" Visibility="{Binding CanConnectManually, Converter={StaticResource BoolVisibility}}">
-                    <TextBlock Text="Conectar por IP manual" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding ManualConnectDescription}" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBox Text="{Binding ManualAddress, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="IP de reconexión" Margin="0,0,8,0"/>
-                        <Button Grid.Column="1" Content="Conectar por IP" Command="{Binding ConnectManually}" IsEnabled="{Binding CanConnectManually}"/>
+                        <Button Grid.Column="1" Content="{Binding ManualConnectLabel}" Command="{Binding ConnectManually}" IsEnabled="{Binding CanConnectManually}"/>
                     </Grid>
                 </StackPanel>
                 <StackPanel Grid.Row="2" Margin="0,12,0,0" Visibility="{Binding IsLive, Converter={StaticResource BoolVisibility}}">

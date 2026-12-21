@@ -21,12 +21,14 @@ internal static class SecureControl
 
     public static Task PairAsync(LinkCredential credential, string code, CancellationToken cancellationToken)
     {
+        RequireUsableLink(credential);
         var normalized = NormalizePairCode(code);
         return SendAsync(credential, new { version = 1, type = "pair", client_token = credential.ClientToken, pair_code = normalized }, "paired", cancellationToken);
     }
 
     public static Task RequestApprovalAsync(LinkCredential credential, PairEnrollment enrollment, CancellationToken cancellationToken)
     {
+        RequireUsableLink(credential);
         if (!string.Equals(credential.HostFingerprint, enrollment.HostFingerprint, StringComparison.OrdinalIgnoreCase))
             throw new AuthenticationException("La inscripción pertenece a otra identidad TLS.");
         return SendAsync(credential, new { version = 1, type = "pair_request", client_token = credential.ClientToken, enrollment_token = enrollment.EnrollmentToken }, "pair_pending", cancellationToken);
@@ -34,6 +36,7 @@ internal static class SecureControl
 
     public static async Task WaitForApprovalAsync(LinkCredential credential, CancellationToken cancellationToken)
     {
+        RequireUsableLink(credential);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(120));
         while (true)
@@ -55,16 +58,48 @@ internal static class SecureControl
 
     public static string NormalizePairCode(string code) => NormalizeHex(code, 32, "El código de autorización debe tener 32 dígitos hexadecimales.");
 
-    public static Task AuthenticateAsync(LinkCredential credential, CancellationToken cancellationToken) =>
-        SendAsync(credential, new { version = 1, type = "authenticate", client_token = credential.ClientToken }, "authenticated", cancellationToken);
+    public static Task AuthenticateAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return SendAsync(credential, new { version = 1, type = "authenticate", client_token = credential.ClientToken }, "authenticated", cancellationToken);
+    }
+
+    // Only the exact cancelled candidate is used. A pinned host's acknowledgement
+    // or verified rejection of that token after revoke is definitive.
+    public static async Task ReconcileCancellationAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        if (!credential.CancellationPending) throw new InvalidOperationException("No hay una cancelación pendiente.");
+        await TryLinkedAddressAsync(credential, async (candidate, token) =>
+        {
+            try { await CancelApprovalAsync(candidate, token); }
+            catch (SecureControlException error) when (error.Code == "already_linked")
+            {
+                try { await RevokeAsync(candidate, token); }
+                catch (SecureControlException revoked) when (revoked.Unauthorized) { }
+            }
+        }, cancellationToken);
+    }
+
+    private static void RequireUsableLink(LinkCredential credential)
+    {
+        if (credential.CancellationPending)
+            throw new InvalidDataException("La cancelación del vínculo está pendiente.");
+    }
 
     // An announcement only supplies an address. Every candidate must pass the
     // existing pinned TLS identity and token checks before it can be remembered.
-    public static async Task<LinkCredential> ReconnectAsync(LinkCredential credential, CancellationToken cancellationToken)
+    public static Task<LinkCredential> ReconnectAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return TryLinkedAddressAsync(credential, AuthenticateAsync, cancellationToken);
+    }
+
+    private static async Task<LinkCredential> TryLinkedAddressAsync(LinkCredential credential,
+        Func<LinkCredential, CancellationToken, Task> action, CancellationToken cancellationToken)
     {
         try
         {
-            await AuthenticateAsync(credential, cancellationToken);
+            await action(credential, cancellationToken);
             return credential;
         }
         catch (Exception original) when (CanTryAnotherAddress(original, cancellationToken))
@@ -79,7 +114,7 @@ internal static class SecureControl
                     var candidate = credential with { Address = host.Address.ToString() };
                     try
                     {
-                        await AuthenticateAsync(candidate, search.Token);
+                        await action(candidate, search.Token);
                         return candidate;
                     }
                     catch (Exception error) when (CanTryAnotherAddress(error, search.Token) || error is InvalidDataException)
@@ -107,11 +142,17 @@ internal static class SecureControl
         using var channel = await OpenChannelAsync(credential, request, expectedType, cancellationToken);
     }
 
-    public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken) =>
-        OpenChannelAsync(credential, new { version = 1, type = "video_open", client_token = credential.ClientToken, max_fps = maxFps }, "video_opened", cancellationToken);
+    public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return OpenChannelAsync(credential, new { version = 1, type = "video_open", client_token = credential.ClientToken, max_fps = maxFps }, "video_opened", cancellationToken);
+    }
 
-    public static Task<SslStream> OpenInteractiveAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken) =>
-        OpenChannelAsync(credential, new { version = 1, type = "interactive_open", client_token = credential.ClientToken, max_fps = maxFps }, "interactive_opened", cancellationToken);
+    public static Task<SslStream> OpenInteractiveAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return OpenChannelAsync(credential, new { version = 1, type = "interactive_open", client_token = credential.ClientToken, max_fps = maxFps }, "interactive_opened", cancellationToken);
+    }
 
     private static async Task<SslStream> OpenChannelAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
     {
