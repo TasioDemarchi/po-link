@@ -47,7 +47,7 @@
             <Grid Grid.Row="1">
                 <views:HomeView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Home}"/>
                 <views:PairView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Pair}"/>
-                <views:SettingsView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Settings}"/>
+                <views:SettingsView Visibility="{Binding IsSettingsScreen, Converter={StaticResource BoolVisibility}}"/>
                 <views:SessionView Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Session}"/>
             </Grid>
         </Grid>

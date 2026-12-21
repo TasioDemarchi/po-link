@@ -1,0 +1,23 @@
+{
+  "checking": "Comprobando servicio…",
+  "ready": "Servicio activo",
+  "linked": "Servicio activo",
+  "stopped": "Servicio detenido",
+  "transition": "Cambiando estado…",
+  "unavailable": "Host no disponible",
+  "error": "Error del servicio",
+  "linkedDetail": "Dispositivo Windows vinculado",
+  "readyDetail": "Sin vínculo. Abrí po-link en Windows, solicitá vincular y aceptá la notificación acá.",
+  "stoppedDetail": "Iniciá el servicio cuando quieras conectarte desde Windows.",
+  "unavailableDetail": "El servicio está activo, pero el host local no respondió.",
+  "errorDetail": "Iniciá el servicio para reintentar.",
+  "start": "Iniciar servicio",
+  "stop": "Detener servicio",
+  "revoke": "Revocar vínculo",
+  "cancel": "Cancelar",
+  "confirm": "Confirmar",
+  "confirmStop": "¿Detener el servicio? Se cerrará cualquier sesión remota activa.",
+  "confirmRevoke": "¿Revocar el vínculo con Windows? Será necesaria una nueva autorización.",
+  "actionError": "No se pudo completar la acción. Reintentá.",
+  "working": "Procesando…"
+}

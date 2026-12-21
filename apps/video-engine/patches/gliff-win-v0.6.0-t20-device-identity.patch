@@ -1,0 +1,108 @@
+diff --git a/crates/gliff-windows/build.rs b/crates/gliff-windows/build.rs
+--- a/crates/gliff-windows/build.rs
++++ b/crates/gliff-windows/build.rs
+@@ -28,11 +28,12 @@
+ /// so both files live in OUT_DIR under a short name.
+ fn embed_icon() {
+     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+-    let ico = manifest
+-        .join("..")
+-        .join("..")
+-        .join("assets")
+-        .join("gliff.ico");
++    println!("cargo:rerun-if-env-changed=PO_LINK_APP_ICON");
++    let ico = env::var_os("PO_LINK_APP_ICON")
++        .map(PathBuf::from)
++        .unwrap_or_else(|| {
++            manifest.join("..").join("..").join("assets").join("gliff.ico")
++        });
+     println!("cargo:rerun-if-changed={}", ico.display());
+     if !ico.is_file() {
+         panic!("missing application icon at {}", ico.display());
+diff --git a/crates/gliff-windows/src/tabs.rs b/crates/gliff-windows/src/tabs.rs
+--- a/crates/gliff-windows/src/tabs.rs
++++ b/crates/gliff-windows/src/tabs.rs
+@@ -107,6 +107,35 @@
+         Some(_) if resyncing => "gliff - re-syncing the display".to_owned(),
+         _ => "gliff".to_owned(),
+     }
++}
++
++/// Local display alias for the po-link interactive session. It never changes
++/// the connection target, authentication, or native routing.
++pub fn po_link_device_name() -> Option<String> {
++    if std::env::var("PO_LINK_SESSION_MODE").as_deref() != Ok("interactive") {
++        return None;
++    }
++    Some(normalize_device_name(&std::env::var("PO_LINK_DEVICE_NAME").unwrap_or_default()))
++}
++
++fn normalize_device_name(raw: &str) -> String {
++    let name = raw.trim();
++    if name.is_empty() || name.encode_utf16().count() > 48 || name.chars().any(char::is_control) {
++        "Omarchy".to_owned()
++    } else {
++        name.to_owned()
++    }
++}
++
++#[test]
++fn po_link_device_name_validation() {
++    assert_eq!(
++        normalize_device_name("  Notebook · Trabajo  "),
++        "Notebook · Trabajo"
++    );
++    assert_eq!(normalize_device_name(""), "Omarchy");
++    assert_eq!(normalize_device_name("bad\nname"), "Omarchy");
++    assert_eq!(normalize_device_name(&"a".repeat(49)), "Omarchy");
+ }
+ 
+ /// Why a session started. Only a session the user asked for puts its host
+diff --git a/crates/gliff-windows/src/window.rs b/crates/gliff-windows/src/window.rs
+--- a/crates/gliff-windows/src/window.rs
++++ b/crates/gliff-windows/src/window.rs
+@@ -763,16 +763,17 @@
+             .and_then(|id| self.views.get(&id))
+             .is_some_and(|view| view.resyncing);
+         let text = crate::tabs::window_title(status.as_ref(), resyncing);
+-        let text = if std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") {
++        let text = if let Some(name) = crate::tabs::po_link_device_name() {
++            let title = format!("po-link · {name}");
+             match status.as_ref() {
+-                Some(crate::tabs::Status::Connecting) => "po-link · Omarchy · Conectando".to_owned(),
++                Some(crate::tabs::Status::Connecting) => format!("{title} · Conectando"),
+                 Some(crate::tabs::Status::Reconnecting { attempt, of, .. }) => {
+-                    format!("po-link · Omarchy · Reconectando {attempt}/{of}")
+-                }
+-                Some(crate::tabs::Status::GaveUp(_)) => "po-link · Omarchy · Error de conexión".to_owned(),
+-                Some(crate::tabs::Status::Stopped) => "po-link · Omarchy · Desconectado".to_owned(),
+-                _ if resyncing => "po-link · Omarchy · Ajustando resolución".to_owned(),
+-                _ => "po-link · Omarchy".to_owned(),
++                    format!("{title} · Reconectando {attempt}/{of}")
++                }
++                Some(crate::tabs::Status::GaveUp(_)) => format!("{title} · Error de conexión"),
++                Some(crate::tabs::Status::Stopped) => format!("{title} · Desconectado"),
++                _ if resyncing => format!("{title} · Ajustando resolución"),
++                _ => title,
+             }
+         } else {
+             text
+diff --git a/crates/gliff-windows/src/strip_win.rs b/crates/gliff-windows/src/strip_win.rs
+--- a/crates/gliff-windows/src/strip_win.rs
++++ b/crates/gliff-windows/src/strip_win.rs
+@@ -521,11 +521,14 @@
+         // SAFETY: our parent window and a live RECT.
+         let _ = unsafe { GetClientRect(self.parent, &mut client) };
+         self.width = client.right - client.left;
++        let display_name = crate::tabs::po_link_device_name();
+         let items: Vec<TabPaint> = tabs
+             .iter()
+             .map(|tab| TabPaint {
+                 id: tab.id(),
+-                label: tab.target().to_string(),
++                label: display_name
++                    .clone()
++                    .unwrap_or_else(|| tab.target().to_string()),
+                 dot: dot_of(tab.status(), tab.failure()),
+             })
+             .collect();

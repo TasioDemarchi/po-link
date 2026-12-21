@@ -3,51 +3,60 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24">
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+            <DockPanel Margin="0,0,0,16">
                 <Button Content="←" Style="{StaticResource GhostButton}" Width="32" Command="{Binding Navigate}" CommandParameter="Home" AutomationProperties.Name="Volver al inicio" ToolTip="Volver al inicio" Margin="0,0,8,0"/>
-                <TextBlock Text="Configuración" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
-            </StackPanel>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Conexión automática" Style="{StaticResource Title}"/><TextBlock Text="Conectar con Omarchy al abrir po-link si está disponible en LAN" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding AutoConnect, Mode=TwoWay}" AutomationProperties.Name="Conexión automática" VerticalAlignment="Center"/>
-                </Grid>
-            </Border>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
-                <StackPanel>
-                    <TextBlock Text="Overlay de sesión" Style="{StaticResource Title}"/><TextBlock Text="Indicador discreto y no interactivo sobre el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
-                    <UniformGrid Columns="3" AutomationProperties.Name="Preferencia de overlay">
-                        <RadioButton Content="Oculto" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayHidden, Mode=TwoWay}" Margin="0,0,4,0"/>
-                        <RadioButton Content="Básico" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayBasic, Mode=TwoWay}" Margin="4,0,4,0"/>
-                        <RadioButton Content="Detallado" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayDetailed, Mode=TwoWay}" Margin="4,0,0,0"/>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
-                <StackPanel>
-                    <TextBlock Text="Cadencia objetivo" Style="{StaticResource Title}"/>
-                    <TextBlock Text="Se aplica al iniciar el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
-                    <UniformGrid Columns="2">
-                        <RadioButton Content="30 FPS" Style="{StaticResource Segment}" GroupName="SettingsVideoFps" IsChecked="{Binding Fps30}" Margin="0,0,4,0"/>
-                        <RadioButton Content="60 FPS" Style="{StaticResource Segment}" GroupName="SettingsVideoFps" IsChecked="{Binding Fps60}" Margin="4,0,0,0"/>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
-            <TextBlock Text="{Binding PreferencesStatus}" Visibility="{Binding HasPreferencesStatus, Converter={StaticResource BoolVisibility}}" Foreground="{StaticResource Warning}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-            <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}">
-                <StackPanel>
+                <TextBlock Text="{Binding SettingsTitle}" Style="{StaticResource Heading}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+            <StackPanel Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=Settings}">
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0"><TextBlock Text="Vínculo con Omarchy" Style="{StaticResource Title}"/><TextBlock Text="{Binding LinkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="Revocar vínculo" Style="{StaticResource DangerButton}" Command="{Binding Revoke}" CommandParameter="Ask" IsEnabled="{Binding CanManageLink}" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0"><TextBlock Text="Conexión automática" Style="{StaticResource Title}"/><TextBlock Text="Conectar con el equipo al abrir po-link si está disponible en LAN" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding AutoConnect, Mode=TwoWay}" AutomationProperties.Name="Conexión automática" VerticalAlignment="Center"/>
                     </Grid>
-                    <TextBlock Text="{Binding LinkFingerprint}" Style="{StaticResource Mono}" TextWrapping="Wrap" Visibility="{Binding HasLink, Converter={StaticResource BoolVisibility}}"/>
-                    <TextBlock Text="{Binding LinkStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/><Border Style="{StaticResource ErrorCard}" Margin="0,12,0,0" Padding="12" Visibility="{Binding ShowRevoke, Converter={StaticResource BoolVisibility}}">
-                        <StackPanel><TextBlock Text="{Binding RevokeDescription}" FontSize="12" TextWrapping="Wrap"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0"><Button Content="Cancelar" Command="{Binding Revoke}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Confirmar revocación" Style="{StaticResource DangerPrimary}" Command="{Binding Revoke}" CommandParameter="Confirm" IsEnabled="{Binding CanProbe}"/></StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Overlay de sesión" Style="{StaticResource Title}"/><TextBlock Text="Indicador discreto y no interactivo sobre el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
+                        <UniformGrid Columns="3" AutomationProperties.Name="Preferencia de overlay">
+                            <RadioButton Content="Oculto" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayHidden, Mode=TwoWay}" Margin="0,0,4,0"/>
+                            <RadioButton Content="Básico" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayBasic, Mode=TwoWay}" Margin="4,0,4,0"/>
+                            <RadioButton Content="Detallado" Style="{StaticResource Segment}" GroupName="Overlay" IsChecked="{Binding OverlayDetailed, Mode=TwoWay}" Margin="4,0,0,0"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel Visibility="{Binding Screen, Converter={StaticResource StateVisibility}, ConverterParameter=DeviceSettings}">
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Nombre de la conexión" Style="{StaticResource Title}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox Text="{Binding DeviceNameInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="48" AutomationProperties.Name="Nombre de la conexión" Margin="0,0,8,0"/>
+                            <Button Grid.Column="1" Content="Guardar" Command="{Binding SaveDeviceName}" IsEnabled="{Binding CanEditDevice}"/>
+                        </Grid>
+                        <TextBlock Text="Cadencia objetivo" Style="{StaticResource Title}" Margin="0,16,0,8"/>
+                        <UniformGrid Columns="2" IsEnabled="{Binding CanEditDevice}">
+                            <RadioButton Style="{StaticResource Segment}" Content="30 FPS" GroupName="VideoFps" IsChecked="{Binding Fps30}" Margin="0,0,4,0"/>
+                            <RadioButton Style="{StaticResource Segment}" Content="60 FPS" GroupName="VideoFps" IsChecked="{Binding Fps60}" Margin="4,0,0,0"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}">
+                    <StackPanel>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0"><TextBlock Text="Vínculo del dispositivo" Style="{StaticResource Title}"/><TextBlock Text="{Binding LinkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/></StackPanel>
+                            <Button Grid.Column="1" Content="Revocar vínculo" Style="{StaticResource DangerButton}" Command="{Binding Revoke}" CommandParameter="Ask" IsEnabled="{Binding CanManageLink}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="{Binding LinkFingerprint}" Style="{StaticResource Mono}" TextWrapping="Wrap" Visibility="{Binding HasLink, Converter={StaticResource BoolVisibility}}"/>
+                        <TextBlock Text="{Binding LinkStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/><Border Style="{StaticResource ErrorCard}" Margin="0,12,0,0" Padding="12" Visibility="{Binding ShowRevoke, Converter={StaticResource BoolVisibility}}">
+                            <StackPanel><TextBlock Text="{Binding RevokeDescription}" FontSize="12" TextWrapping="Wrap"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0"><Button Content="Cancelar" Command="{Binding Revoke}" CommandParameter="Cancel" Margin="0,0,8,0"/><Button Content="Confirmar revocación" Style="{StaticResource DangerPrimary}" Command="{Binding Revoke}" CommandParameter="Confirm" IsEnabled="{Binding CanProbe}"/></StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding PreferencesStatus}" Visibility="{Binding HasPreferencesStatus, Converter={StaticResource BoolVisibility}}" Foreground="{StaticResource Warning}" TextWrapping="Wrap" Margin="0,0,0,12"/>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

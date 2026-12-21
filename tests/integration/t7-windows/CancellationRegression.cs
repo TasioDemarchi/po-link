@@ -29,7 +29,7 @@ internal static class CancellationRegression
         Check(LinkCredentialStore.Load() is null, "Expected empty link store.");
         // AutoConnect is explicitly enabled for the cancelled case; an ordinary
         // lost response may reconnect but need not start a renderer in this test.
-        ClientPreferencesStore.Save(new ClientPreferences(cancel, 60, "basic"));
+        ClientPreferencesStore.Save(new ClientPreferences(cancel, "basic"));
         var vm = new PreviewViewModel();
         vm.EnableLive();
         vm.Navigate.Execute("Pair");

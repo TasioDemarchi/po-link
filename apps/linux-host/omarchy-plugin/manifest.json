@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "po-link.host",
+  "name": "po-link",
+  "version": "1.0.0",
+  "author": "po-link",
+  "description": "Manage the po-link remote desktop host",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "HostWidget.qml"},
+  "barWidget": {
+    "displayName": "po-link",
+    "description": "Service status and Windows linking",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -2,6 +2,23 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:PoLink.Windows.Controls">
+    <UserControl.Resources>
+        <Style x:Key="DeviceSettingsButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="ToolTip" Value="Configurar conexión"/>
+            <Setter Property="AutomationProperties.Name" Value="Configurar conexión"/>
+            <Setter Property="Command" Value="{Binding Navigate}"/>
+            <Setter Property="CommandParameter" Value="DeviceSettings"/>
+            <Setter Property="IsEnabled" Value="{Binding CanConfigureDevice}"/>
+            <Setter Property="Visibility" Value="{Binding HasLink, Converter={StaticResource BoolVisibility}}"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Content" Value="&#xE713;"/>
+        </Style>
+    </UserControl.Resources>
     <Grid Margin="24">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Margin="0,0,0,12">
@@ -17,31 +34,40 @@
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Available}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0"/><controls:StatusBadge Text="{Binding AvailableLabel}" Tone="Success" VerticalAlignment="Center"/></StackPanel>
+                            <DockPanel LastChildFill="True"><controls:StatusBadge Text="{Binding AvailableLabel}" Tone="Success" VerticalAlignment="Center" DockPanel.Dock="Right"/><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DeviceName}"/></DockPanel>
                             <TextBlock Text="{Binding NetworkDescription}" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{Binding ConnectLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource DeviceSettingsButton}"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource SelectedCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Connecting}">
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Conectando" Tone="Primary"/></StackPanel><TextBlock Text="{Binding ConnectingLabel}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                            <StackPanel Margin="0,0,12,0"><DockPanel LastChildFill="True"><controls:StatusBadge Text="Conectando" Tone="Primary" DockPanel.Dock="Right"/><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DeviceName}"/></DockPanel><TextBlock Text="{Binding ConnectingLabel}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
                             <Button Grid.Column="1" Content="Cancelar" Command="{Binding CancelConnection}" VerticalAlignment="Center"/>
                         </Grid>
-                        <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Conectando con Omarchy"/>
+                        <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Conectando con el dispositivo"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Unavailable}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="No disponible"/></StackPanel><TextBlock Text="{Binding UnavailableDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0"><DockPanel LastChildFill="True"><controls:StatusBadge Text="No disponible" DockPanel.Dock="Right"/><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DeviceName}"/></DockPanel><TextBlock Text="{Binding UnavailableDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource DeviceSettingsButton}"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource ErrorCard}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Error}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0"/><controls:StatusBadge Text="Error de enlace" Tone="Error"/></StackPanel><TextBlock Text="{Binding ErrorDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                        <Button Grid.Column="1" Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0"><DockPanel LastChildFill="True"><controls:StatusBadge Text="Error de enlace" Tone="Error" DockPanel.Dock="Right"/><TextBlock Text="{Binding DeviceName}" Style="{StaticResource Title}" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DeviceName}"/></DockPanel><TextBlock Text="{Binding ErrorDescription}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{Binding ConnectLabel}" Command="{Binding Connect}" IsEnabled="{Binding CanConnect}" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource DeviceSettingsButton}"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}" Visibility="{Binding Home, Converter={StaticResource StateVisibility}, ConverterParameter=Empty}">
@@ -55,14 +81,9 @@
                         <Button Grid.Column="1" Content="{Binding ManualConnectLabel}" Command="{Binding ConnectManually}" IsEnabled="{Binding CanConnectManually}"/>
                     </Grid>
                 </StackPanel>
-                <StackPanel Grid.Row="2" Margin="0,12,0,0" Visibility="{Binding IsLive, Converter={StaticResource BoolVisibility}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Cadencia objetivo" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <RadioButton Style="{StaticResource Segment}" Content="30 FPS" GroupName="VideoFps" IsChecked="{Binding Fps30}" Margin="0,0,12,0"/>
-                        <RadioButton Style="{StaticResource Segment}" Content="60 FPS" GroupName="VideoFps" IsChecked="{Binding Fps60}"/>
-                    </StackPanel>
+                <StackPanel Grid.Row="2" Margin="0,8,0,0">
                     <TextBlock Text="{Binding PreferencesStatus}" Visibility="{Binding HasPreferencesStatus, Converter={StaticResource BoolVisibility}}" Foreground="{StaticResource Warning}" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
-                    <TextBlock Text="{Binding VideoStatus}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,0"/>
+                    <TextBlock Text="{Binding VideoStatus}" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

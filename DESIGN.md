@@ -55,13 +55,13 @@ Referencia: 560 × 380 DIP, redimensionable. Barra de título y controles de ven
 └──────────────────────────────────────────┘
 ```
 
-Estado vacío: explicar que se necesita vincular un equipo en la misma LAN. No disponible: indicar estado y permitir reintento; no inventar medio de red. Conectando: mostrar progreso indeterminado y Cancelar; evitar solicitudes duplicadas. Error: mensaje breve, causa si conocida y acción de recuperación.
+Ajuste T20: cada tarjeta vinculada incluye una tuerca junto a Conectar, accesible como «Configurar conexión». Abre una vista propia con nombre, cadencia 30/60 FPS, estado e identidad del vínculo y revocación con confirmación. Los ajustes se asocian a la identidad del dispositivo; el inicio conserva la tarjeta compacta. Estado vacío: explicar que se necesita vincular un equipo en la misma LAN. No disponible: indicar estado y permitir reintento; no inventar medio de red. Conectando: mostrar progreso indeterminado y Cancelar; evitar solicitudes duplicadas. Error: mensaje breve, causa si conocida y acción de recuperación.
 
 ## 2. Vinculación
 Ventana compacta de referencia 560 × 420 DIP con descubrimiento local, selección de equipo y alternativa IP manual. Encabezado, tarjeta seleccionada Wave Blue con huella, vínculo a IP manual y acciones al pie. La espera muestra una tarjeta con destino, IP, huella, progreso y texto de expiración. Estados: buscando, sin resultados, esperando autorización, rechazado/expirado y vinculado. El resultado muestra un contenedor de éxito o error y acción de recuperación. La implementación actual demuestra esas transiciones con datos simulados. La futura lógica únicamente mostrará éxito tras verificar identidad y autorización. Cancelar devuelve al inicio. No cuentas externas ni acceso por Internet.
 
 ## 3. Configuración
-Configuración compacta, con volver al inicio y tres tarjetas independientes: conexión automática mediante interruptor, overlay con selección segmentada Oculto / Básico / Detallado, y revocación del vínculo con confirmación inline y acción destructiva de color error. La preferencia y revocación del prototipo son cambios de memoria limitados a datos de ejemplo. Si se revoca durante una sesión real, la futura lógica debe finalizar el acceso de forma segura. Sin ajustes de gaming, audio ni opciones administrativas corporativas en V1.
+Configuración general compacta, con volver al inicio y dos tarjetas independientes: conexión automática mediante interruptor y overlay con selección segmentada Oculto / Básico / Detallado. La configuración del dispositivo se abre mediante su tuerca e incluye revocación del vínculo mediante confirmación inline y acción destructiva de color error. La preferencia y revocación del prototipo son cambios de memoria limitados a datos de ejemplo. Si se revoca durante una sesión real, la futura lógica debe finalizar el acceso de forma segura. Sin ajustes de gaming, audio ni opciones administrativas corporativas en V1.
 
 ## 4. Sesión remota
 ```text

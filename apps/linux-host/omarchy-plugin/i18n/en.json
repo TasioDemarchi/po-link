@@ -1,0 +1,23 @@
+{
+  "checking": "Checking service…",
+  "ready": "Service active",
+  "linked": "Service active",
+  "stopped": "Service stopped",
+  "transition": "Service changing state…",
+  "unavailable": "Host unavailable",
+  "error": "Service error",
+  "linkedDetail": "Windows device linked",
+  "readyDetail": "No linked device. Open po-link on Windows and request a link; approve the notification here.",
+  "stoppedDetail": "Start the service when you want to connect from Windows.",
+  "unavailableDetail": "The service is running but the local host did not respond.",
+  "errorDetail": "Start the service to retry.",
+  "start": "Start service",
+  "stop": "Stop service",
+  "revoke": "Revoke link",
+  "cancel": "Cancel",
+  "confirm": "Confirm",
+  "confirmStop": "Stop the service? Any active remote session will close.",
+  "confirmRevoke": "Revoke the Windows link? A new authorization will be required.",
+  "actionError": "Could not complete the action. Try again.",
+  "working": "Working…"
+}

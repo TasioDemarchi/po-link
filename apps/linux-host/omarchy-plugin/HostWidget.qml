@@ -1,0 +1,225 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+BarWidget {
+  id: root
+  moduleName: "po-link.host"
+  implicitWidth: barButton.implicitWidth
+  implicitHeight: barButton.implicitHeight
+
+  property bool popupOpen: false
+  readonly property bool opened: popupOpen
+  property string hostState: "checking"
+  property string confirmation: ""
+  property bool actionFailed: false
+  readonly property bool serviceActive: hostState === "ready" || hostState === "linked" || hostState === "unavailable"
+  readonly property bool actionBusy: actionProcess.running
+  readonly property bool canChangeService: !actionBusy && hostState !== "checking" && hostState !== "transition"
+  readonly property string controlScript: decodeURIComponent(Qt.resolvedUrl("host-control.sh").toString().replace(/^file:\/\//, ""))
+
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function open() {
+    confirmation = ""
+    actionFailed = false
+    popupOpen = true
+    refresh()
+  }
+  function close() { popupOpen = false; confirmation = "" }
+  function refresh() {
+    if (!statusProcess.running && !actionProcess.running) statusProcess.running = true
+  }
+  function runAction(action) {
+    if (actionProcess.running || ["start", "stop", "revoke"].indexOf(action) < 0) return
+    confirmation = ""
+    actionFailed = false
+    actionProcess.command = ["/usr/bin/bash", root.controlScript, action]
+    actionProcess.running = true
+  }
+  // Only accept a fixed vocabulary; process/network-derived text is never shown.
+  function acceptStatus(value, code) {
+    var normalized = String(value).trim()
+    hostState = code === 0 && ["ready", "linked", "stopped", "transition", "unavailable", "error"].indexOf(normalized) >= 0 ? normalized : "error"
+  }
+
+  Process {
+    id: statusProcess
+    command: ["/usr/bin/bash", root.controlScript, "status"]
+    stdout: StdioCollector { id: statusOutput; waitForEnd: true }
+    onExited: function(code) { root.acceptStatus(statusOutput.text, code) }
+  }
+  Process {
+    id: actionProcess
+    onExited: function(code) {
+      root.actionFailed = code !== 0
+      Qt.callLater(root.refresh)
+    }
+  }
+  // Status checks are local and only repeat while the panel is open.
+  Timer {
+    interval: 2500
+    repeat: true
+    running: root.popupOpen
+    onTriggered: root.refresh()
+  }
+
+  WidgetButton {
+    id: barButton
+    anchors.fill: parent
+    bar: root.bar
+    hasVisualContent: true
+    labelVisible: false
+    fixedWidth: root.vertical ? root.barSize : Style.bar.iconSlot
+    fixedHeight: root.vertical ? Style.bar.iconSlot : root.barSize
+    tooltipText: "po-link"
+    onPressed: function(button) {
+      if (button === Qt.LeftButton) root.popupOpen ? root.close() : root.open()
+    }
+    Image {
+      anchors.centerIn: parent
+      width: Math.min(root.barSize - Style.space(4), Style.space(23))
+      height: width
+      source: Qt.resolvedUrl("icon.png")
+      fillMode: Image.PreserveAspectFit
+      mipmap: true
+      scale: barButton.pressScale
+    }
+  }
+
+  PopupCard {
+    id: popup
+    anchorItem: root
+    bar: root.bar
+    owner: root
+    open: root.popupOpen
+    contentWidth: popup.fittedContentWidth(Style.space(300))
+    contentHeight: popup.fittedContentHeight(body.implicitHeight)
+
+    Column {
+      id: body
+      width: parent.width
+      spacing: Style.space(10)
+
+      Row {
+        width: parent.width
+        spacing: Style.space(9)
+        Image {
+          width: Style.space(34); height: width
+          source: Qt.resolvedUrl("icon.png")
+          fillMode: Image.PreserveAspectFit
+          anchors.verticalCenter: parent.verticalCenter
+        }
+        Column {
+          spacing: Style.space(2)
+          anchors.verticalCenter: parent.verticalCenter
+          Text {
+            textFormat: Text.PlainText
+            text: "po-link"
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.subtitle
+            font.bold: true
+          }
+          Row {
+            spacing: Style.space(5)
+            Rectangle {
+              width: Style.space(7); height: width; radius: width / 2
+              anchors.verticalCenter: parent.verticalCenter
+              color: root.serviceActive ? Commons.Color.accent : root.hostState === "error" ? Commons.Color.urgent : Commons.Color.muted
+            }
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t(root.hostState)
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+            }
+          }
+        }
+      }
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: root.hostState === "linked" ? strings.t("linkedDetail") : root.hostState === "ready" ? strings.t("readyDetail") : root.hostState === "stopped" ? strings.t("stoppedDetail") : root.hostState === "unavailable" ? strings.t("unavailableDetail") : root.hostState === "error" ? strings.t("errorDetail") : ""
+        visible: text !== ""
+        wrapMode: Text.WordWrap
+        color: Commons.Color.popups.text
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Column {
+        width: parent.width
+        spacing: Style.space(6)
+        visible: root.confirmation === ""
+        Button {
+          width: parent.width
+          enabled: root.canChangeService
+          bordered: true
+          text: root.actionBusy ? strings.t("working") : strings.t(root.serviceActive ? "stop" : "start")
+          onClicked: {
+            if (root.hostState === "linked") root.confirmation = "stop"
+            else root.runAction(root.serviceActive ? "stop" : "start")
+          }
+        }
+        Button {
+          width: parent.width
+          visible: root.hostState === "linked"
+          enabled: !root.actionBusy
+          bordered: true
+          foreground: Commons.Color.urgent
+          text: strings.t("revoke")
+          onClicked: root.confirmation = "revoke"
+        }
+      }
+
+      Column {
+        width: parent.width
+        spacing: Style.space(6)
+        visible: root.confirmation !== ""
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: strings.t(root.confirmation === "stop" ? "confirmStop" : "confirmRevoke")
+          wrapMode: Text.WordWrap
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
+          Button {
+            width: (parent.width - parent.spacing) / 2
+            text: strings.t("cancel")
+            bordered: true
+            onClicked: root.confirmation = ""
+          }
+          Button {
+            width: (parent.width - parent.spacing) / 2
+            text: strings.t("confirm")
+            bordered: true
+            foreground: Commons.Color.urgent
+            onClicked: root.runAction(root.confirmation)
+          }
+        }
+      }
+
+      Text {
+        width: parent.width
+        visible: root.actionFailed
+        textFormat: Text.PlainText
+        text: strings.t("actionError")
+        wrapMode: Text.WordWrap
+        color: Commons.Color.urgent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+  }
+}

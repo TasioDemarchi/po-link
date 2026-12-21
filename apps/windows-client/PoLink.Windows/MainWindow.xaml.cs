@@ -42,7 +42,8 @@ public partial class MainWindow : Window
         {
             PreviewScreen.Home => (560, 380),
             PreviewScreen.Pair => (560, 420),
-            PreviewScreen.Settings => (560, preview.ShowRevoke ? 540 : 460),
+            PreviewScreen.Settings => (560, 420),
+            PreviewScreen.DeviceSettings => (560, preview.ShowRevoke ? 580 : 520),
             PreviewScreen.Session when preview.InitialSessionLayout == SessionLayout.Vertical => (540, 1024),
             _ => (1440, 720)
         };

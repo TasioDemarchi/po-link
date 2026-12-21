@@ -11,7 +11,7 @@ using System.Windows.Threading;
 
 namespace PoLink.Windows.Preview;
 
-public enum PreviewScreen { Home, Pair, Settings, Session }
+public enum PreviewScreen { Home, Pair, Settings, DeviceSettings, Session }
 public enum HomeState { Available, Connecting, Unavailable, Error, Empty }
 public enum PairState { Discovery, Manual, Authorization, Waiting, Error, Linked, Empty }
 public enum SessionState { Active, Reconnecting, Error }
@@ -31,6 +31,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private readonly DispatcherTimer videoWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private DateTime videoWindowDeadline;
     public bool VideoWindowReady { get; private set; }
+    private ClientPreferences preferences = new();
     private int videoFps = 60;
     public bool Fps30 { get => videoFps == 30; set { if (value) SetVideoFps(30); } }
     public bool Fps60 { get => videoFps == 60; set { if (value) SetVideoFps(60); } }
@@ -61,6 +62,10 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool HasLink => IsPreview ? linked : credential is not null;
     public string LinkFingerprint => IsPreview ? FullFingerprint : credential?.HostFingerprint ?? "";
     public bool CanConfigure => IsPreview || (CanProbe && !VideoOpen);
+    public bool CanEditDevice => IsPreview ? linked : credential is { CancellationPending: false } && !VideoOpen;
+    public bool CanConfigureDevice => CanEditDevice && CanConfigure;
+    public bool IsSettingsScreen => Screen is PreviewScreen.Settings or PreviewScreen.DeviceSettings;
+    public string SettingsTitle => Screen == PreviewScreen.DeviceSettings ? DeviceName : "Configuración";
     public bool CanManageLink => IsPreview || (credential is { CancellationPending: false } && CanProbe && !VideoOpen);
     public bool CancellationPending => credential?.CancellationPending == true;
     public string ConnectLabel => CancellationPending ? "Reintentar cancelación" : "Conectar";
@@ -85,7 +90,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public SessionLayout Layout { get; private set; } = SessionLayout.Wide;
     public SessionLayout InitialSessionLayout { get; private set; } = SessionLayout.Wide;
 
-    public string DeviceName => "Omarchy";
+    private string deviceName = "Omarchy";
+    public string DeviceName => deviceName;
+    public string DeviceNameInput { get; set; } = "Omarchy";
     public string Fingerprint => "4F:9A:2C:8E";
     public string FullFingerprint => "4F:9A:2C:8E:11:B7";
     public string NetworkDescription => IsPreview ? $"Ethernet · {Address}" : $"{credential?.Address} · TLS 1.3";
@@ -94,7 +101,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public string ErrorDescription => IsPreview ? $"Tiempo de espera agotado al iniciar sesión ({Address})." : LinkStatus;
     public string EmptyDescription => IsLive && !string.IsNullOrEmpty(LinkStatus) ? LinkStatus : "Vinculá tu notebook Omarchy en la misma red local (LAN).";
     public string UnavailableDescription => IsPreview ? "Sin respuesta en la red local" : LinkStatus;
-    public string RevokeDescription => IsPreview ? "¿Revocar el vínculo con Omarchy? Si hay una sesión activa, se cerrará de forma segura. (Vista simulada)" : "¿Revocar el vínculo con Omarchy? Será necesario autorizarlo nuevamente desde la notebook.";
+    public string RevokeDescription => $"¿Revocar el vínculo con {DeviceName}? Será necesario autorizarlo nuevamente desde el equipo remoto.";
     public string SessionErrorDescription => $"Se perdió la conexión simulada con Omarchy ({Address}). No se envían entradas hasta reconectar.";
     public bool IsLinked => linked;
     public bool OverlayHidden { get => Overlay == OverlayMode.Hidden; set { if (value) SetOverlay(OverlayMode.Hidden); } }
@@ -121,7 +128,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         PreviewScreen.Pair => "po-link · Vincular dispositivo",
         PreviewScreen.Settings => "po-link · Configuración",
-        PreviewScreen.Session => "po-link · Omarchy",
+        PreviewScreen.DeviceSettings => $"po-link · {DeviceName}",
+        PreviewScreen.Session => $"po-link · {DeviceName}",
         _ => "po-link"
     };
 
@@ -131,6 +139,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public ICommand CancelConnection { get; }
     public ICommand PairAction { get; }
     public ICommand ChangeOverlay { get; }
+    public ICommand SaveDeviceName { get; }
     public ICommand Revoke { get; }
     public ICommand RetrySession { get; }
     public ICommand Disconnect { get; }
@@ -158,6 +167,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         });
         PairAction = new PreviewCommand(parameter => ChangePair(parameter?.ToString() ?? "Discovery"));
         ChangeOverlay = new PreviewCommand(parameter => SetOverlay(Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true)));
+        SaveDeviceName = new PreviewCommand(_ => RenameDevice());
         Revoke = new PreviewCommand(parameter =>
         {
             if (IsLive && parameter?.ToString() == "Confirm") { _ = RunLinkActionAsync(true); return; }
@@ -172,9 +182,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void SetVideoFps(int fps)
     {
-        if (videoFps == fps) return;
+        if (!CanEditDevice || videoFps == fps) return;
         videoFps = fps;
-        SavePreferences();
+        SaveDevicePreferences();
         Notify();
     }
 
@@ -186,12 +196,45 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         if (notify) Notify();
     }
 
+    private void RenameDevice()
+    {
+        if (!CanEditDevice) return;
+        var name = DeviceNameInput.Trim();
+        if (name.Length == 0) name = new DevicePreferences().Name;
+        if (!DevicePreferences.IsValidName(name))
+        {
+            PreferencesStatus = "Ingresá un nombre válido de hasta 48 caracteres.";
+            Notify();
+            return;
+        }
+        deviceName = name;
+        DeviceNameInput = name;
+        SaveDevicePreferences();
+        Notify();
+    }
+
+    private void LoadDevicePreferences()
+    {
+        var device = preferences.ForDevice(credential?.HostFingerprint);
+        deviceName = device.Name;
+        DeviceNameInput = device.Name;
+        videoFps = device.VideoFps;
+    }
+
+    private void SaveDevicePreferences()
+    {
+        if (IsPreview || credential is not { CancellationPending: false }) return;
+        preferences.Devices[credential.HostFingerprint.ToUpperInvariant()] = new DevicePreferences(DeviceName, videoFps);
+        SavePreferences();
+    }
+
     private void SavePreferences()
     {
         if (IsPreview) return;
         try
         {
-            ClientPreferencesStore.Save(new ClientPreferences(AutoConnect, videoFps, Overlay.ToString().ToLowerInvariant()));
+            preferences = preferences with { AutoConnect = AutoConnect, Overlay = Overlay.ToString().ToLowerInvariant() };
+            ClientPreferencesStore.Save(preferences);
             PreferencesStatus = "";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -227,7 +270,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                     session.Process.Dispose();
                     if (credential is not null) connectionTimer.Start();
                     Notify();
-                }), Overlay.ToString().ToLowerInvariant());
+                }), Overlay.ToString().ToLowerInvariant(), DeviceName);
             Home = HomeState.Connecting;
             LinkStatus = "Abriendo el escritorio remoto…";
             VideoStatus = $"Escritorio remoto · {fps} FPS objetivo";
@@ -295,15 +338,6 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public void EnableLive()
     {
         IsPreview = false;
-        var preferences = new ClientPreferences();
-        try { preferences = ClientPreferencesStore.Load(); }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            PreferencesStatus = "No se pudieron leer las preferencias. Se aplicaron valores predeterminados.";
-        }
-        autoConnect = preferences.AutoConnect;
-        videoFps = preferences.VideoFps;
-        Overlay = Enum.Parse<OverlayMode>(preferences.Overlay, true);
         linked = false;
         address = "";
         Home = HomeState.Empty;
@@ -323,6 +357,18 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             Home = HomeState.Error;
             LinkStatus = "No se pudo leer el vínculo guardado.";
         }
+        try
+        {
+            preferences = ClientPreferencesStore.Load(legacyFingerprint:
+                credential is { CancellationPending: false } ? credential.HostFingerprint : null);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            PreferencesStatus = "No se pudieron leer las preferencias. Se aplicaron valores predeterminados.";
+        }
+        autoConnect = preferences.AutoConnect;
+        Overlay = Enum.Parse<OverlayMode>(preferences.Overlay, true);
+        LoadDevicePreferences();
     }
 
     public void StartLiveConnection()
@@ -397,7 +443,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             case "pair-linked": Screen = PreviewScreen.Pair; Pair = PairState.Linked; break;
             case "pair-empty": Screen = PreviewScreen.Pair; Pair = PairState.Empty; break;
             case "settings": Screen = PreviewScreen.Settings; break;
-            case "settings-revoke": Screen = PreviewScreen.Settings; showRevoke = true; break;
+            case "device-settings": Screen = PreviewScreen.DeviceSettings; break;
+            case "settings-revoke": Screen = PreviewScreen.DeviceSettings; showRevoke = true; break;
             case "session": case "session-wide": Screen = PreviewScreen.Session; break;
             case "session-vertical": Screen = PreviewScreen.Session; InitialSessionLayout = Layout = SessionLayout.Vertical; break;
             case "session-reconnecting": Screen = PreviewScreen.Session; Session = SessionState.Reconnecting; break;
@@ -417,6 +464,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void NavigateTo(PreviewScreen screen)
     {
+        if (screen == PreviewScreen.DeviceSettings && !CanConfigureDevice) return;
         if (IsLive && Screen == PreviewScreen.Pair && Pair == PairState.Waiting && networkOperation is not null)
         {
             TryCancelPairing();
@@ -438,7 +486,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             else if (IsLive && credential is not null && Home == HomeState.Unavailable) LinkStatus = "Conexión pendiente. Seleccioná Conectar para reintentar.";
         }
         if (screen == PreviewScreen.Pair) Pair = PairState.Discovery;
-        if (screen == PreviewScreen.Settings) ShowRevoke = false;
+        if (screen == PreviewScreen.DeviceSettings)
+        {
+            DeviceNameInput = DeviceName;
+            ShowRevoke = false;
+        }
         if (screen == PreviewScreen.Session) Session = SessionState.Active;
         var changed = Screen != screen;
         Screen = screen;
@@ -591,6 +643,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             // Persist before sending so that loss of the success response can be resolved by authentication.
             LinkCredentialStore.Save(candidate);
             credential = candidate;
+            LoadDevicePreferences();
             manualAddress = candidate.Address;
             saved = true;
             if (enrollment is null)
@@ -638,7 +691,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             }
             if (discard)
             {
-                try { LinkCredentialStore.Delete(); credential = null; }
+                try { LinkCredentialStore.Delete(); credential = null; LoadDevicePreferences(); }
                 catch (Exception cleanup) when (IsControlError(cleanup)) { LinkStatus = "No se pudo retirar la credencial local."; }
             }
             if (networkOperation != operation) return;
@@ -751,6 +804,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         StopVideo();
         LinkCredentialStore.Delete();
         credential = null;
+        LoadDevicePreferences();
         manualAddress = "";
         linked = false;
         ShowRevoke = false;

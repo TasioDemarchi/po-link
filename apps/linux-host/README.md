@@ -79,7 +79,7 @@ Conservar el directorio de estado entre reinicios para mantener la identidad. La
 
 ## Unidad de usuario
 
-[po-link-host.service](systemd/po-link-host.service) define el servicio systemd de usuario, con directorio de ejecución privado, sin elevación de privilegios y parada con SIGTERM. T19 instala el binario y el motor en `~/.local/lib/po-link`, configura LAN explícita, estado privado y arranque en `graphical-session.target`. El menú de aplicaciones de Omarchy ofrece po-link para administrar el servicio y la vinculación local. Consultar [instalación y desinstalación T19](../../docs/h5-t19-instalacion.md).
+[po-link-host.service](systemd/po-link-host.service) define el servicio systemd de usuario, con directorio de ejecución privado, sin elevación de privilegios y parada con SIGTERM. T19 instala el binario y el motor en `~/.local/lib/po-link`, configura LAN explícita, estado privado y arranque en `graphical-session.target`. El plugin nativo `po-link.host` añade el icono de po-link a la barra superior de Omarchy y un panel gráfico para administrar el servicio y la vinculación local. El lanzador de aplicaciones abre el mismo panel. Consultar [instalación y desinstalación T19](../../docs/h5-t19-instalacion.md).
 
 Para probar sin instalar una unidad persistente ni habilitar el arranque automático, desde este directorio:
 
@@ -114,3 +114,7 @@ Antes de iniciar el motor interactivo el host arma `po-link-recovery.service`, u
 ## Vinculación por aprobación local
 
 [Inscripción segura H5](../../docs/h5-vinculacion-aprobacion-local.md) añade `pair_enroll` exclusivamente local para transferir por canal administrativo verificado la huella y secreto de inscripción. Los dispositivos inscritos solicitan autorización mediante aviso nativo de Omarchy con Autorizar/Rechazar; el secreto no concede acceso y no debe mostrarse ni registrarse.
+
+### Plugin de barra Omarchy
+
+El instalador Linux registra el widget local en `~/.config/omarchy/plugins/po-link.host` y lo añade a la sección derecha de la barra mediante `omarchy bar put`. Desde una instalación existente de po-link, `./scripts/install-omarchy-plugin.sh install` incorpora el panel sin reinstalar el host; `uninstall` retira solo el plugin administrado y su acceso directo. El panel consulta el estado local mientras está abierto, inicia/detiene el servicio de usuario y solicita confirmación antes de revocar un vínculo. La aprobación de solicitudes Windows continúa mediante la notificación local autenticada. El control usa exclusivamente la unidad y socket locales existentes, sin nuevos privilegios, puertos ni secretos. La interfaz sigue el idioma y tema de Omarchy (catálogos español/inglés).

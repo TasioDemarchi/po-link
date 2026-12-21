@@ -19,6 +19,9 @@ if [[ ${1:-} == uninstall && $# == 1 ]]; then
         echo 'Recovery pending; retain installation and follow H4 recovery instructions.' >&2
         exit 1
     fi
+    if [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/po-link.host/.installed-by-po-link" ]]; then
+        "$repo/scripts/install-omarchy-plugin.sh" uninstall
+    fi
     rm -- "$unit"
     rm -f -- "$launcher"
     systemctl --user daemon-reload
@@ -103,6 +106,7 @@ systemctl --user enable --now po-link-host.service
 for ((attempt=0; attempt<20; attempt++)); do
     if [[ -S "$XDG_RUNTIME_DIR/po-link/control.sock" ]]; then
         "$app/po-link-host" --socket "$XDG_RUNTIME_DIR/po-link/control.sock" --local pair_status
+        "$repo/scripts/install-omarchy-plugin.sh" install
         echo 'Installed po-link user service.'
         exit 0
     fi

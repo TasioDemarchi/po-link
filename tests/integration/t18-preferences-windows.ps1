@@ -76,12 +76,14 @@ function Check-Prefs([bool]$auto,[int]$fps,[string]$overlay,[string]$name){
     Add-Content (Join-Path $Directory "$Phase-trace.txt") "Preferences: $name"
     $p=Wait-Until {
         try {$data=Get-Content $preferences -Raw|ConvertFrom-Json
-            if($data.version -eq 1 -and $data.auto_connect -eq $auto -and $data.video_fps -eq $fps -and $data.overlay -eq $overlay){$data}
+            $profiles=@($data.devices.PSObject.Properties)
+            $validDevice=if($fps -eq 0){$profiles.Count -eq 0}else{$profiles.Count -eq 1 -and $profiles[0].Value.video_fps -eq $fps}
+            if($data.version -eq 2 -and $data.auto_connect -eq $auto -and $validDevice -and $data.overlay -eq $overlay){$data}
         }catch{}
     }
     $names=@($p.PSObject.Properties.Name|Sort-Object)
-    if(($names -join ',') -ne 'auto_connect,overlay,version,video_fps'){throw 'Unexpected data in JSON preferences'}
-    $p|ConvertTo-Json -Compress|Set-Content -Encoding UTF8 (Join-Path $Directory "$name.json")
+    if(($names -join ',') -ne 'auto_connect,devices,overlay,version'){throw 'Unexpected data in JSON preferences'}
+    $p|ConvertTo-Json -Depth 5 -Compress|Set-Content -Encoding UTF8 (Join-Path $Directory "$name.json")
 }
 function Stop-App {
     if($app -and !$app.HasExited){
@@ -117,18 +119,17 @@ try {
     if($Phase -eq 'Unlinked'){
         Start-App
         Click 'Configuración'
-        Select-Radio '30 FPS'
         Select-Radio 'Detallado'
         Set-Auto $true
-        Check-Prefs $true 30 'detailed' 'unlinked-saved'
+        Check-Prefs $true 0 'detailed' 'unlinked-saved'
         Stop-App
         Start-App
         Start-Sleep -Seconds 3
         if(Get-Process gliff-windows -ErrorAction SilentlyContinue){throw 'Automatic session without linked peer'}
         Click 'Configuración'
-        if(!(Selected '30 FPS') -or !(Selected 'Detallado')){throw 'Settings not restored'}
+        if(!(Selected 'Detallado')){throw 'Settings not restored'}
         Set-Auto $false
-        Check-Prefs $false 30 'detailed' 'unlinked-restored'
+        Check-Prefs $false 0 'detailed' 'unlinked-restored'
         Stop-App
         'PASS settings accessible without linked peer, persisted and restored after restart, no automatic session without link'
     } elseif($Phase -eq 'Linked') {
@@ -137,6 +138,9 @@ try {
         $null=Element 'Conectar'
         Start-Sleep -Seconds 2
         if(Get-Process gliff-windows -ErrorAction SilentlyContinue){throw 'Automatic session while disabled'}
+        Click 'Configurar conexión'
+        Select-Radio '30 FPS'
+        Click 'Volver al inicio'
         Click 'Conectar'
         Start-Video 30 'detailed' $before
         [void][PreferencesT18]::SendMessageW($video.MainWindowHandle,0x112,[IntPtr]0x20,[IntPtr]::Zero)
@@ -144,9 +148,12 @@ try {
         Stop-Video
         Click 'Configuración'
         if(!(Selected 'Oculto')){throw 'Native overlay selection not reflected in settings'}
-        Select-Radio '60 FPS'
         Select-Radio 'Básico'
         Set-Auto $true
+        Click 'Volver al inicio'
+        Click 'Configurar conexión'
+        Select-Radio '60 FPS'
+        Click 'Volver al inicio'
         Check-Prefs $true 60 'basic' 'automatic-enabled'
         Stop-App
         $before=Before-Stats
@@ -174,7 +181,7 @@ try {
                 if($line.StartsWith('Revoke the link')){break}
             }
             if($lines[-1] -notlike 'Revoke the link*'){throw 'Revocation checker did not authenticate'}
-            Click 'Configuración'
+            Click 'Configurar conexión'
             Click 'Revocar vínculo'
             Click 'Confirmar revocación'
             $null=Wait-Until {!(Test-Path $link)}

@@ -20,9 +20,10 @@ internal sealed class VideoLauncher
         lastOverlay = overlay;
     }
 
-    public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit, string overlay = "hidden")
+    public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit, string overlay = "hidden", string deviceName = "Omarchy")
     {
         if (fps is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(fps));
+        if (!DevicePreferences.IsValidName(deviceName)) throw new InvalidDataException("Nombre de dispositivo inválido.");
         VideoProcessJob.Ensure();
         var renderer = EnginePath("PO_LINK_VIDEO_CLIENT");
         var bridge = EnginePath("PO_LINK_VIDEO_BRIDGE");
@@ -42,6 +43,7 @@ internal sealed class VideoLauncher
             var start = new ProcessStartInfo(renderer) { UseShellExecute = false };
             start.Environment["PO_LINK_SESSION_MODE"] = "interactive";
             start.Environment["PO_LINK_OVERLAY"] = overlay;
+            start.Environment["PO_LINK_DEVICE_NAME"] = deviceName;
             foreach (var argument in new[] { address, "--headless", "--no-clipboard", "--sharp-colour", "--super-l", "chord", "--grab-follows", "focus", "--local-chords", "alt+tab,alt+shift+tab,alt+space,win+shift+s", "--config-dir", directory,
                 "--ssh", bridge, "--max-fps", fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "--stats-out", stats })
