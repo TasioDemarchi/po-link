@@ -18,7 +18,9 @@ try
         _ => throw new InvalidDataException("Solicitud de video incompatible.")
     };
     using var cancellation = new CancellationTokenSource();
-    using var channel = await SecureControl.OpenVideoAsync(linked, fps, cancellation.Token);
+    using var channel = Environment.GetEnvironmentVariable("PO_LINK_SESSION_MODE") == "interactive"
+        ? await SecureControl.OpenInteractiveAsync(linked, fps, cancellation.Token)
+        : await SecureControl.OpenVideoAsync(linked, fps, cancellation.Token);
     using var input = Console.OpenStandardInput();
     using var output = Console.OpenStandardOutput();
     var upload = input.CopyToAsync(channel, cancellation.Token);

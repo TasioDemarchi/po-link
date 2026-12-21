@@ -1,0 +1,192 @@
+--- a/crates/gliff-windows/src/window.rs
++++ b/crates/gliff-windows/src/window.rs
+@@ -19,9 +19,11 @@
+ use std::time::Duration;
+ use std::time::Instant;
+ 
++use crate::win32::WM_MOUSELEAVE;
+ use windows::Win32::Foundation::HWND;
+ use windows::Win32::Foundation::LPARAM;
+ use windows::Win32::Foundation::LRESULT;
++use windows::Win32::Foundation::POINT;
+ use windows::Win32::Foundation::RECT;
+ use windows::Win32::Foundation::WAIT_OBJECT_0;
+ use windows::Win32::Foundation::WPARAM;
+@@ -37,6 +39,7 @@
+ use windows::Win32::Graphics::Gdi::MONITORINFOEXW;
+ use windows::Win32::Graphics::Gdi::MonitorFromWindow;
+ use windows::Win32::Graphics::Gdi::PAINTSTRUCT;
++use windows::Win32::Graphics::Gdi::ScreenToClient;
+ use windows::Win32::System::Threading::WaitForSingleObjectEx;
+ use windows::Win32::UI::HiDpi::GetDpiForWindow;
+ use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+@@ -48,13 +51,18 @@
+ use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
+ use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
+ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
++use windows::Win32::UI::WindowsAndMessaging::GetCursor;
++use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
++use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+ use windows::Win32::UI::WindowsAndMessaging::GetSystemMenu;
+ use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+ use windows::Win32::UI::WindowsAndMessaging::HTCLIENT;
++use windows::Win32::UI::WindowsAndMessaging::IDC_ARROW;
+ use windows::Win32::UI::WindowsAndMessaging::IsChild;
+ use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+ use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+ use windows::Win32::UI::WindowsAndMessaging::KillTimer;
++use windows::Win32::UI::WindowsAndMessaging::LoadCursorW;
+ use windows::Win32::UI::WindowsAndMessaging::MF_SEPARATOR;
+ use windows::Win32::UI::WindowsAndMessaging::MF_STRING;
+ use windows::Win32::UI::WindowsAndMessaging::PBT_APMRESUMEAUTOMATIC;
+@@ -65,6 +73,7 @@
+ use windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE;
+ use windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER;
+ use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
++use windows::Win32::UI::WindowsAndMessaging::SetCursor;
+ use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+ use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+ use windows::Win32::UI::WindowsAndMessaging::SetWindowPos;
+@@ -81,6 +90,7 @@
+ use windows::Win32::UI::WindowsAndMessaging::WM_EXITMENULOOP;
+ use windows::Win32::UI::WindowsAndMessaging::WM_EXITSIZEMOVE;
+ use windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN;
++use windows::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS;
+ use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN;
+ use windows::Win32::UI::WindowsAndMessaging::WM_MBUTTONDOWN;
+ use windows::Win32::UI::WindowsAndMessaging::WM_MOUSEMOVE;
+@@ -92,6 +102,7 @@
+ use windows::Win32::UI::WindowsAndMessaging::WM_SYSCOMMAND;
+ use windows::Win32::UI::WindowsAndMessaging::WM_TIMER;
+ use windows::Win32::UI::WindowsAndMessaging::WM_XBUTTONDOWN;
++use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
+ use windows::core::HSTRING;
+ use windows::core::PCWSTR;
+ use windows::core::w;
+@@ -363,6 +374,8 @@
+     dpi: u32,
+     monitor: HMONITOR,
+     input: WindowInput,
++    composited_cursor: bool,
++    cursor_hidden: bool,
+     chords: ChordsInfo,
+     /// The waitable was signalled and not yet used by a `Present`.
+     ready: bool,
+@@ -438,6 +451,9 @@
+             dpi: window_dpi(hwnd),
+             monitor: window_monitor(hwnd),
+             input: parts.input,
++            composited_cursor: std::env::var("PO_LINK_SESSION_MODE").as_deref()
++                == Ok("interactive"),
++            cursor_hidden: false,
+             chords: parts.chords,
+             ready: false,
+             modal: None,
+@@ -1805,6 +1821,67 @@
+         std::process::ExitCode::from(code)
+     }
+ 
++    /// po-link interactive sessions capture the Linux pointer in the video.
++    /// Hide the Win32 cursor only while it is over the displayed picture
++    /// and this window has keyboard focus. Child controls and window chrome
++    /// keep the system cursor.
++    fn update_composited_cursor(&mut self) -> bool {
++        if !self.composited_cursor {
++            return false;
++        }
++        let hide = self.cursor_over_focused_picture();
++        if hide {
++            // SAFETY: the cursor is over this focused window's client area.
++            unsafe { SetCursor(None) };
++            self.cursor_hidden = true;
++        } else {
++            self.restore_composited_cursor();
++        }
++        hide
++    }
++
++    fn cursor_over_focused_picture(&self) -> bool {
++        if self.closing || self.modal.is_some() {
++            return false;
++        }
++        let Some(view) = self.view().and_then(|view| view.shown_geometry) else {
++            return false;
++        };
++        // SAFETY: both calls return handles, compared only.
++        if unsafe { GetForegroundWindow() } != self.hwnd || unsafe { GetFocus() } != self.hwnd {
++            return false;
++        }
++        let mut point = POINT::default();
++        // SAFETY: a live point; only the renderer itself may hide the cursor.
++        if unsafe { GetCursorPos(&mut point) }.is_err()
++            || unsafe { WindowFromPoint(point) } != self.hwnd
++        {
++            return false;
++        }
++        // SAFETY: this window's handle and a live point.
++        if !unsafe { ScreenToClient(self.hwnd, &mut point) }.as_bool() {
++            return false;
++        }
++        let (picture, _) = placement(view.view, self.client, self.dpi, self.top());
++        point.x >= picture.x
++            && point.y >= picture.y
++            && point.x - picture.x < picture.width as i32
++            && point.y - picture.y < picture.height as i32
++    }
++
++    fn restore_composited_cursor(&mut self) {
++        if !std::mem::take(&mut self.cursor_hidden) {
++            return;
++        }
++        // SAFETY: query the current cursor and restore an owned system cursor
++        // only when it is still hidden. Never replace another window's cursor.
++        unsafe {
++            if GetCursor().0.is_null() {
++                SetCursor(LoadCursorW(None, IDC_ARROW).ok());
++            }
++        }
++    }
++
+     /// One message. `None` sends it on to `DefWindowProcW` (with no
+     /// borrow held).
+     fn on_message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+@@ -1822,6 +1899,9 @@
+             self.strip
+                 .pointer(Pointer::At(i32::from((lparam.0 >> 16) as u16 as i16)));
+         }
++        if matches!(msg, WM_KILLFOCUS | WM_MOUSELEAVE) {
++            self.restore_composited_cursor();
++        }
+         if let Some(result) = self.input.on_message(&view, msg, wparam, lparam) {
+             return Some(result);
+         }
+@@ -1876,7 +1956,10 @@
+                         self.destroy();
+                     }
+                     TIMER_STATS => self.on_heartbeat(),
+-                    TIMER_GRAB => self.input.on_timer(),
++                    TIMER_GRAB => {
++                        self.input.on_timer();
++                        self.update_composited_cursor();
++                    }
+                     TIMER_RETRY => self.drain_events(),
+                     _ => return None,
+                 }
+@@ -1912,6 +1995,9 @@
+                 Some(LRESULT(0))
+             }
+             WM_SETCURSOR if u32::from(loword(lparam.0 as usize)) == HTCLIENT => {
++                if self.update_composited_cursor() {
++                    return Some(LRESULT(1));
++                }
+                 match self.shown.and_then(|id| self.views.get(&id)) {
+                     Some(view) => {
+                         view.cursor.on_set_cursor(self.hwnd);
+@@ -1933,6 +2019,7 @@
+     }
+ 
+     fn on_destroy(&mut self) {
++        self.restore_composited_cursor();
+         if self.close_cause.is_none() {
+             self.close_cause = Some(ClientExit::WindowGone);
+         }

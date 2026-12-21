@@ -16,7 +16,8 @@ internal static class VideoLauncher
         File.WriteAllText(Path.Combine(directory, "config.toml"),
             $"[overrides.\"{address}\"]\nsharp_colour = true\ngpu_decode = true\nshare_clipboard = false\n");
         var start = new ProcessStartInfo(renderer) { UseShellExecute = false };
-        foreach (var argument in new[] { address, "--headless", "--no-clipboard", "--config-dir", directory,
+        start.Environment["PO_LINK_SESSION_MODE"] = "interactive";
+        foreach (var argument in new[] { address, "--headless", "--no-clipboard", "--grab-follows", "focus", "--local-chords", "alt+tab,alt+shift+tab,win+shift+s", "--config-dir", directory,
             "--ssh", bridge, "--max-fps", fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "--stats-out", Path.Combine(directory, "stats.json") })
             start.ArgumentList.Add(argument);

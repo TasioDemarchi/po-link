@@ -318,7 +318,7 @@ impl Security {
 
     fn remote(&mut self, data: &[u8], engine: &mut Option<video::Engine>) -> Value {
         let (request, max_fps) = match serde_json::from_slice::<VideoRequest>(data) {
-            Ok(video) if video.kind == "video_open" => (
+            Ok(video) if matches!(video.kind.as_str(), "video_open" | "interactive_open") => (
                 SecureRequest {
                     version: video.version,
                     kind: video.kind,
@@ -337,7 +337,7 @@ impl Security {
         }
         if !matches!(
             request.kind.as_str(),
-            "pair" | "authenticate" | "revoke" | "video_open"
+            "pair" | "authenticate" | "revoke" | "video_open" | "interactive_open"
         ) {
             return protocol::error("unsupported_type");
         }
@@ -380,7 +380,8 @@ impl Security {
         }
         if request.kind == "revoke" {
             self.revoke()
-        } else if request.kind == "video_open" {
+        } else if matches!(request.kind.as_str(), "video_open" | "interactive_open") {
+            let interactive = request.kind == "interactive_open";
             let Some(fps @ (30 | 60)) = max_fps else {
                 return protocol::error("invalid_request");
             };
@@ -395,10 +396,10 @@ impl Security {
                 return protocol::error("video_busy");
             }
             self.video.take();
-            match video::Engine::start(binary, fps) {
+            match video::Engine::start(binary, fps, interactive) {
                 Ok(started) => {
                     *engine = Some(started);
-                    json!({"version":1,"type":"video_opened"})
+                    json!({"version":1,"type":if interactive { "interactive_opened" } else { "video_opened" }})
                 }
                 Err(_) => protocol::error("video_unavailable"),
             }

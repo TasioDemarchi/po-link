@@ -147,7 +147,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         {
             var process = VideoLauncher.Start(credential, fps);
             videoProcess = process;
-            VideoStatus = $"Ventana de video · {fps} FPS objetivo";
+            VideoStatus = $"Escritorio remoto · {fps} FPS objetivo";
             process.Exited += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
             {
                 if (videoProcess != process) return;

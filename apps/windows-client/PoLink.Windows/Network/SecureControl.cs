@@ -82,6 +82,9 @@ internal static class SecureControl
     public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken) =>
         OpenChannelAsync(credential, new { version = 1, type = "video_open", client_token = credential.ClientToken, max_fps = maxFps }, "video_opened", cancellationToken);
 
+    public static Task<SslStream> OpenInteractiveAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken) =>
+        OpenChannelAsync(credential, new { version = 1, type = "interactive_open", client_token = credential.ClientToken, max_fps = maxFps }, "interactive_opened", cancellationToken);
+
     private static async Task<SslStream> OpenChannelAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
     {
         System.Net.IPAddress address;

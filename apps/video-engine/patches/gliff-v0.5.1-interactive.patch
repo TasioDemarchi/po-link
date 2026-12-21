@@ -1,0 +1,270 @@
+--- a/crates/gliff-server/src/main.rs
++++ b/crates/gliff-server/src/main.rs
+@@ -62,6 +62,9 @@
+     /// Require native VA-API Dual420 video without input or clipboard.
+     #[arg(long, requires = "stdio")]
+     video_only: bool,
++    /// Require native VA-API Dual420 with keyboard and pointer, without clipboard.
++    #[arg(long, requires_all = ["stdio", "headless"], conflicts_with = "video_only")]
++    interactive: bool,
+     /// Maximum bitrate in bits per second (default: derived from size). The
+     /// server adapts below it when the link shows queueing.
+     #[arg(long)]
+@@ -113,7 +116,8 @@
+         low_bandwidth: cli.low_bandwidth,
+         bitrate: cli.bitrate,
+         max_fps: cli.max_fps.parse()?,
+-        video_only: cli.video_only,
++        strict_video: cli.video_only || cli.interactive,
++        interactive: cli.interactive,
+         video: gliff_sw::VideoMode::resolve(cli.video.as_deref()),
+         full_chroma: cli.full_chroma,
+         capture: hypr_capture::CaptureMode::resolve(cli.capture.as_deref()),
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -41,7 +41,8 @@
+     pub low_bandwidth: bool,
+     pub bitrate: Option<u32>,
+     pub max_fps: u32,
+-    pub video_only: bool,
++    pub strict_video: bool,
++    pub interactive: bool,
+     pub video: VideoMode,
+     /// Dual-stream 4:4:4 on the CPU tier too (it defaults to Single420).
+     pub full_chroma: bool,
+@@ -115,7 +116,7 @@
+         anyhow::bail!("client advertises no chroma mode this server speaks");
+     }
+ 
+-    if cfg.video_only && !caps.chroma.contains(&ChromaMode::Dual420) {
++    if cfg.strict_video && !caps.chroma.contains(&ChromaMode::Dual420) {
+         anyhow::bail!("Dual420 is required");
+     }
+     let instance = report_setup(
+@@ -133,7 +134,7 @@
+     tracing::info!(output = %output.name, output.width, output.height, headless = output.is_headless(), "session output ready");
+ 
+     let video = VideoTier::open(cfg.video, cfg.capture, &cfg.render_node);
+-    if cfg.video_only && !matches!(&video, VideoTier::Gpu(gpu) if gpu.can_va_encode()) {
++    if cfg.strict_video && !matches!(&video, VideoTier::Gpu(gpu) if gpu.can_va_encode()) {
+         anyhow::bail!("VA-API encoding is required");
+     }
+     let codec = Codec::H264;
+@@ -159,7 +160,7 @@
+     let on_gpu = matches!(video, VideoTier::Gpu(_));
+     let started = match VideoStart::open(video, &cfg, &caps, &output, fps_cmd) {
+         Ok(start) => Ok(start),
+-        Err(e) if on_gpu && !cfg.video_only => {
++        Err(e) if on_gpu && !cfg.strict_video => {
+             tracing::warn!(error = %format!("{e:#}"), "cannot start the GPU video pipeline; falling back to the CPU pipeline");
+             VideoStart::open(VideoTier::Cpu, &cfg, &caps, &output, fps_cmd)
+         }
+@@ -203,12 +204,13 @@
+             cfg.capture,
+             allow_shm,
+             output.is_headless(),
++            cfg.interactive,
+             cap_tx,
+         ),
+     )
+     .await?;
+ 
+-    let input = if cfg.video_only {
++    let input = if cfg.strict_video && !cfg.interactive {
+         None
+     } else {
+         let input = report_setup(
+@@ -236,7 +238,7 @@
+     };
+ 
+     let (clip_ev_tx, mut clip_ev_rx) = mpsc::unbounded_channel::<ClipboardEvent>();
+-    let compositor_clipboard = if cfg.video_only {
++    let compositor_clipboard = if cfg.strict_video {
+         None
+     } else {
+         Clipboard::start(
+@@ -266,7 +268,7 @@
+     capturer.request_frame().ok();
+     let first_frame_deadline =
+         tokio::time::Instant::from_std(Instant::now() + FIRST_FRAME_DEADLINE);
+-    let mut clip_open = !cfg.video_only;
++    let mut clip_open = !cfg.strict_video;
+     let mut session = Session {
+         writer,
+         video,
+@@ -295,7 +297,7 @@
+         want_keyframe: true,
+         fps_cmd,
+         max_fps: cfg.max_fps,
+-        video_only: cfg.video_only,
++        strict_video: cfg.strict_video,
+         encode_us: 0.0,
+         next_send_at: Instant::now(),
+         last_frame: None,
+@@ -313,7 +315,7 @@
+         let flow = tokio::select! {
+             msg = msg_rx.recv() => match msg {
+                 Some(Inbound::Msg(msg)) => session.on_client_msg(msg).await?,
+-                Some(Inbound::Clipboard(_, _)) if cfg.video_only => ControlFlow::Continue(()),
++                Some(Inbound::Clipboard(_, _)) if cfg.strict_video => ControlFlow::Continue(()),
+                 Some(Inbound::Clipboard(msg, payload)) => {
+                     // A host copy already queued counts before a client offer that crossed it.
+                     while let Ok(ev) = clip_ev_rx.try_recv() {
+@@ -509,7 +511,7 @@
+ 
+ struct Session {
+     max_fps: u32,
+-    video_only: bool,
++    strict_video: bool,
+     writer: Writer,
+     video: VideoTier,
+     instance: hypr_ipc::Instance,
+@@ -1050,7 +1052,7 @@
+     /// decode Single420; a Dual420-only client keeps both streams on every
+     /// rung.
+     fn can_drop_aux(&self) -> bool {
+-        !self.video_only && self.caps.chroma.contains(&ChromaMode::Single420)
++        !self.strict_video && self.caps.chroma.contains(&ChromaMode::Single420)
+     }
+ 
+     /// The chroma the current ladder level allows, within what the client
+@@ -1100,7 +1102,7 @@
+         self.update_fps_cmd();
+         let level = self.ladder.level();
+         let chroma = self.active_chroma();
+-        let scale = if self.video_only { 1.0 } else { level.scale };
++        let scale = if self.strict_video { 1.0 } else { level.scale };
+         let want = EncoderSettings::fit_extent(
+             ((self.base_stream.0 as f32 * scale) as u32).max(2) & !1,
+             ((self.base_stream.1 as f32 * scale) as u32).max(2) & !1,
+@@ -1187,7 +1189,7 @@
+     /// first CPU frame. Used both for a failed first GPU encode and when a
+     /// later capture-ring allocation falls back to shared memory.
+     fn fall_back_to_cpu(&mut self) -> Result<()> {
+-        anyhow::ensure!(!self.video_only, "VA-API video failed");
++        anyhow::ensure!(!self.strict_video, "VA-API video failed");
+         self.video = VideoTier::Cpu;
+         self.encoder_max = stream_limit(gliff_sw::Encoder::MAX_SIZE, &self.caps)?;
+         self.base_stream =
+@@ -1402,7 +1404,7 @@
+         // doubles the encode work, which the CPU pays for where the GPU
+         // does not. A preference only applies when the client advertises
+         // the mode.
+-        let prefer_single = !cfg.video_only
++        let prefer_single = !cfg.strict_video
+             && (cfg.low_bandwidth || (matches!(video, VideoTier::Cpu) && !cfg.full_chroma));
+         let chroma = if !caps.chroma.contains(&ChromaMode::Dual420)
+             || (prefer_single && caps.chroma.contains(&ChromaMode::Single420))
+@@ -1960,13 +1962,15 @@
+     capture: CaptureMode,
+     allow_shm: bool,
+     headless: bool,
++    interactive: bool,
+ ) -> CaptureConfig {
+     let mut cc = CaptureConfig::new(output.to_string());
+     cc.target = target.clone();
+     cc.render_node = render_node.to_path_buf();
+     cc.shm_fallback = allow_shm;
+     cc.mode = capture;
+-    cc.cursor = true;
++    cc.cursor = !interactive;
++    cc.paint_cursor = interactive;
+     // One extra ring slot: the session pins the last sent frame for
+     // still-picture refinement.
+     cc.buffers = 4;
+@@ -1986,9 +1990,18 @@
+     capture: CaptureMode,
+     allow_shm: bool,
+     headless: bool,
++    interactive: bool,
+     tx: UnboundedSender<Incoming>,
+ ) -> Result<Capturer> {
+-    let cc = capture_config(target, output, render_node, capture, allow_shm, headless);
++    let cc = capture_config(
++        target,
++        output,
++        render_node,
++        capture,
++        allow_shm,
++        headless,
++        interactive,
++    );
+     let sink = Box::new(move |ev: CaptureEvent| {
+         let msg = match ev {
+             CaptureEvent::Frame(frame) => Incoming::Frame(frame),
+@@ -2270,11 +2283,25 @@
+                 CaptureMode::Auto,
+                 true,
+                 headless,
++                false,
+             )
+         };
+         assert_eq!(config(true).max_size, Some(HEADLESS_LIMIT));
+         // A mirrored monitor is the size it is.
+         assert_eq!(config(false).max_size, None);
++        assert!(config(true).cursor);
++        assert!(!config(true).paint_cursor);
++        let interactive = capture_config(
++            &Target::default(),
++            "HEADLESS-2",
++            std::path::Path::new("/dev/dri/renderD128"),
++            CaptureMode::Auto,
++            true,
++            true,
++            true,
++        );
++        assert!(interactive.paint_cursor);
++        assert!(!interactive.cursor);
+     }
+ 
+     #[test]
+@@ -2411,7 +2438,8 @@
+             low_bandwidth: false,
+             bitrate: None,
+             max_fps: 60,
+-            video_only: false,
++            strict_video: false,
++            interactive: false,
+             video: VideoMode::Cpu,
+             full_chroma: false,
+             capture: CaptureMode::Auto,
+--- a/crates/hypr-capture/src/lib.rs
++++ b/crates/hypr-capture/src/lib.rs
+@@ -118,6 +118,8 @@
+     pub shm_fallback: bool,
+     /// Also run a cursor session and report shape/position.
+     pub cursor: bool,
++    /// Ask the compositor to paint the pointer into the captured frame.
++    pub paint_cursor: bool,
+     /// Refuse to allocate a ring for an output past this size; the capture
+     /// then ends with an error.
+     pub max_size: Option<SizeLimit>,
+@@ -158,6 +160,7 @@
+             prefer_linear: true,
+             shm_fallback: true,
+             cursor: true,
++            paint_cursor: false,
+             max_size: None,
+         }
+     }
+--- a/crates/hypr-capture/src/thread.rs
++++ b/crates/hypr-capture/src/thread.rs
+@@ -447,10 +447,14 @@
+     state.output = Some((output.clone(), info));
+ 
+     let source = state.source_mgr.create_source(&output, &qh, ());
+-    let session =
+-        state
+-            .copy_mgr
+-            .create_session(&source, manager::Options::empty(), &qh, Kind::Screen);
++    let options = if state.cfg.paint_cursor {
++        manager::Options::PaintCursors
++    } else {
++        manager::Options::empty()
++    };
++    let session = state
++        .copy_mgr
++        .create_session(&source, options, &qh, Kind::Screen);
+     state.source = Some(source);
+     state.session = Some(session);
+ 

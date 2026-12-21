@@ -19,7 +19,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn start(binary: &Path, fps: u32) -> io::Result<Self> {
+    pub fn start(binary: &Path, fps: u32, interactive: bool) -> io::Result<Self> {
         let (pipe, child_pipe) = UnixStream::pair()?;
         pipe.set_nonblocking(true)?;
         let input = OwnedFd::from(child_pipe.try_clone()?);
@@ -28,7 +28,11 @@ impl Engine {
             .args([
                 "--stdio",
                 "--headless",
-                "--video-only",
+                if interactive {
+                    "--interactive"
+                } else {
+                    "--video-only"
+                },
                 "--video",
                 "gpu",
                 "--capture",
