@@ -1,0 +1,61 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -772,7 +772,10 @@
+         }
+         // Hyprland applies the mode asynchronously and may round the scale
+         // so the logical size is whole; wait for it and use what it chose.
+-        let applied = self.wait_for_mode(width, height, scale).await;
++        let applied = self
++            .wait_for_mode(width, height, scale)
++            .await
++            .context("headless resize mode was not confirmed")?;
+         if !same_size {
+             let base = EncoderSettings::fit_extent(width, height, self.encoder_max);
+             if base != (width, height) {
+@@ -795,8 +798,21 @@
+                 let s = self.output.scale;
+                 self.instance
+                     .set_monitor_mode(&self.output.name, old_w, old_h, 60, s)
+-                    .ok();
+-                self.wait_for_mode(old_w, old_h, s).await;
++                    .context("restore previous headless mode")?;
++                self.output.scale = self
++                    .wait_for_mode(old_w, old_h, s)
++                    .await
++                    .context("previous headless mode was not confirmed")?;
++                self.ctl.reconfigure(
++                    self.stream.0 as u64 * self.stream.1 as u64,
++                    if self.chroma == ChromaMode::Dual420 {
++                        2
++                    } else {
++                        1
++                    },
++                    self.max_fps,
++                );
++                self.apply_rate();
+                 self.inject(self.output.logical_extent());
+                 return Ok(());
+             }
+@@ -839,7 +855,7 @@
+     /// Poll until the output reports the requested mode (Hyprland applies it
+     /// asynchronously and may round the scale), for up to half a second,
+     /// without blocking the session. Returns the scale in effect.
+-    async fn wait_for_mode(&self, width: u32, height: u32, scale: f32) -> f32 {
++    async fn wait_for_mode(&self, width: u32, height: u32, scale: f32) -> Option<f32> {
+         let mut seen = None;
+         for _ in 0..10 {
+             tokio::time::sleep(Duration::from_millis(50)).await;
+@@ -852,11 +868,11 @@
+             {
+                 seen = Some(m.scale);
+                 if (m.scale - scale).abs() < 0.15 {
+-                    return m.scale;
++                    return Some(m.scale);
+                 }
+             }
+         }
+-        seen.unwrap_or(scale)
++        seen
+     }
+ 
+     fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {

@@ -1,0 +1,70 @@
+--- a/crates/gliff-windows/src/layout.rs
++++ b/crates/gliff-windows/src/layout.rs
+@@ -158,20 +158,30 @@
+     {
+         return None;
+     }
+-    let fit = (width * device / vw).min(height * device / vh);
++    /// Preserve integer device pixels through a fractional-DPI conversion.
++    fn physical(logical: f64, device: f64) -> f64 {
++        let pixels = logical * device;
++        let rounded = pixels.round();
++        if (pixels - rounded).abs() < 1e-9 {
++            rounded
++        } else {
++            pixels
++        }
++    }
++    let (pixel_width, pixel_height) = (physical(width, device), physical(height, device));
++    let fit = (pixel_width / vw).min(pixel_height / vh);
+     let alignment = clean_mode(2, 2, device.clamp(0.5, 4.0) as f32).0;
+     let integer = fit.floor();
+-    let slack = (width * device - vw * integer).min(height * device - vh * integer);
++    let slack = (pixel_width - vw * integer).min(pixel_height - vh * integer);
+     let factor = if integer >= 1.0 && slack < f64::from(alignment) + 1.0 {
+         integer
+     } else {
+         fit
+     };
+     let (fw, fh) = (vw * factor / device, vh * factor / device);
+-    let snap = |v: f64| (v * device).floor() / device;
+     Some(Layout {
+-        x: snap((width - fw) / 2.0),
+-        y: snap((height - fh) / 2.0),
++        x: ((pixel_width - vw * factor) / 2.0).floor() / device,
++        y: ((pixel_height - vh * factor) / 2.0).floor() / device,
+         width: fw,
+         height: fh,
+         factor,
+--- a/crates/gliff-windows/src/layout/tests.rs
++++ b/crates/gliff-windows/src/layout/tests.rs
+@@ -326,3 +326,29 @@
+         assert_eq!(remote_to_client(&g, (0, 0), 192, (1.0, 1.0)), None);
+     }
+ }
++
++#[test]
++fn native_device_pixels_remain_sharp_at_fractional_dpi() {
++    for dpi in [120, 144, 168, 192, 216] {
++        let device = f64::from(protocol_scale(dpi));
++        for width in (800..=1920).step_by(2) {
++            let height = 1000;
++            let l = fit(
++                (width, height),
++                device,
++                f64::from(width) / device,
++                f64::from(height) / device,
++            );
++            assert_eq!(l.filter(), Filter::Point, "dpi={dpi}, width={width}");
++            assert_eq!(
++                l.viewport(device),
++                Viewport {
++                    x: 0,
++                    y: 0,
++                    width,
++                    height
++                }
++            );
++        }
++    }
++}
