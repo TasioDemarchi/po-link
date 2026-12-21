@@ -46,3 +46,7 @@ Después del parche T13, aplicar [tapa](patches/gliff-v0.5.1-lid.patch) con `git
 ## Ampliación T15 (minimización)
 
 Aplicar [minimización Linux](patches/gliff-v0.5.1-minimize.patch) después de T14 y [minimización Windows](patches/gliff-win-v0.6.0-minimize.patch) después de las correcciones H3, con `git apply --check` y `git apply`. Reconstruir ambos motores fijados. La característica opcional `viewport-pause` se negocia en Hello/HelloAck. Con ambos extremos compatibles, el viewport de tamaño cero al minimizar suspende la captura demandada y el envío de video, conserva el modo/encoder y libera las entradas; el Resize positivo al restaurar reanuda el flujo con un frame nuevo y keyframe. El renderer también deja de presentar mientras la ventana está minimizada. Las sesiones anteriores sin la característica conservan el comportamiento compatible; la minimización no emite el Resize reservado sin confirmación de soporte. El contador JSON `sessions[].video_paused` indica la solicitud negociada de pausa.
+
+## Ampliación T16 (recuperación)
+
+Se reutilizan los motores fijados y los parches aprobados hasta T15. Reconstruir `po-link-host`, WPF y `PoLink.VideoBridge` con las fuentes T16. El host supervisa la sesión interactiva mediante una unidad transitoria independiente, recupera el snapshot pendiente al reiniciar y limita la espera TCP ante cortes silenciosos. Windows inicia el renderer y el puente dentro de un Job Object de terminación al cierre del proceso lanzador. Véase [T16](../../docs/h4-t16-recuperacion.md).

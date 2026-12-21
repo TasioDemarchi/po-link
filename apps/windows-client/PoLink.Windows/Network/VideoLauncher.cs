@@ -18,6 +18,7 @@ internal sealed class VideoLauncher
     public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit)
     {
         if (fps is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(fps));
+        VideoProcessJob.Ensure();
         var renderer = EnginePath("PO_LINK_VIDEO_CLIENT");
         var bridge = EnginePath("PO_LINK_VIDEO_BRIDGE");
         var address = LanDiscovery.ParseLanAddress(credential.Address).ToString();
@@ -60,6 +61,18 @@ internal sealed class VideoLauncher
     public void Cleanup()
     {
         lock (cleanupLock) DeleteDirectory(directory);
+    }
+
+    public static void CleanupAbandonedDirectories()
+    {
+        const string prefix = "po-link-video-";
+        foreach (var path in Directory.EnumerateDirectories(Path.GetTempPath(), prefix + "*"))
+        {
+            var name = Path.GetFileName(path);
+            if (Guid.TryParseExact(name[prefix.Length..], "N", out _) &&
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                DeleteDirectory(path);
+        }
     }
 
     private static void DeleteDirectory(string directory)

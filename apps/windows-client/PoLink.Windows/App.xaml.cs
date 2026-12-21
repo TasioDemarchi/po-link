@@ -14,7 +14,11 @@ public partial class App : Application
         base.OnStartup(e);
         if (e.Args.Length == 0)
         {
-            try { instanceLock = LinkCredentialStore.AcquireInstanceLock(); }
+            try
+            {
+                instanceLock = LinkCredentialStore.AcquireInstanceLock();
+                VideoLauncher.CleanupAbandonedDirectories();
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show("No se pudo reservar el acceso exclusivo a po-link. Cerrá otra instancia si está abierta y reintentá.",

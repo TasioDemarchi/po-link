@@ -48,16 +48,58 @@ def windows():
             for c in query('clients') if c['mapped']}
 
 
-def groups(baseline):
+def survivors(baseline):
     current = windows()
+    return {address: current[address] for address, original in baseline['windows'].items()
+            if address in current and current[address]['pid'] == original['pid']}
+
+
+def groups(baseline):
     result = {}
-    for address, original in baseline['windows'].items():
-        if address in current and current[address]['pid'] == original['pid']:
-            result.setdefault(original['workspace'], set()).add(current[address]['workspace'])
-    require(all(len(ids) == 1 for ids in result.values()), 'Original workspace split')
+    for address, window in survivors(baseline).items():
+        result.setdefault(baseline['windows'][address]['workspace'], set()).add(window['workspace'])
+    if any(len(ids) != 1 for ids in result.values()):
+        return None
     found = {wanted: next(iter(ids)) for wanted, ids in result.items()}
-    require(len(set(found.values())) == len(found), 'Original workspaces merged')
-    return found
+    return found if len(set(found.values())) == len(found) else None
+
+
+def original_positions(baseline, panel):
+    return all(w['workspace'] == baseline['windows'][address]['workspace'] and w['monitor'] == panel
+               for address, w in survivors(baseline).items())
+
+
+def restore_positions(baseline, panel):
+    # Preserve whole workspaces when their original identities still agree.
+    # A user may have split or merged them, or opened a window in an ID now
+    # occupied by an unrelated workspace. Restore individual surviving windows
+    # in those cases, leaving other windows and their workspaces intact.
+    for _ in range(len(baseline['workspaces']) * 3 + 1):
+        found = groups(baseline)
+        if found is None:
+            break
+        pending = {wanted: current for wanted, current in found.items() if wanted != current}
+        if not pending:
+            break
+        occupied = {w['id'] for w in query('workspaces')}
+        wanted = next((w for w in pending if w not in occupied), None)
+        if wanted is None:
+            if not set(pending).issubset(pending.values()):
+                break
+            source = next(iter(pending.values()))
+            destination = max(occupied | set(pending)) + 1
+        else:
+            source, destination = pending[wanted], wanted
+        ipc('dispatch', f'hl.dsp.workspace.change_id({{ workspace = "{source}", id = {destination} }})')
+    for address in survivors(baseline):
+        wanted = baseline['windows'][address]['workspace']
+        # Re-read immediately before moving: a closed/reused address is not ours.
+        current = survivors(baseline).get(address)
+        if current and current['workspace'] != wanted:
+            require(address.startswith('0x') and all(c in '0123456789abcdefABCDEF' for c in address[2:]),
+                    'Invalid window identity')
+            ipc('dispatch', f'hl.dsp.window.move({{ workspace = "{wanted}", follow = false, window = "address:{address}" }})')
+    wait_for(lambda: original_positions(baseline, panel), 'Original window positions not restored')
 
 
 def move(workspace, target):
@@ -105,8 +147,16 @@ def prepare():
                 'focus': query('activewindow').get('address'),
                 'files': {str(p): base64.b64encode(p.read_bytes()).decode() for p in paths}}
     temporary = snapshot.with_suffix('.tmp')
-    temporary.write_text(json.dumps(baseline))
+    with temporary.open('w') as stream:
+        json.dump(baseline, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
     os.replace(temporary, snapshot)
+    fd = os.open(snapshot.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def enter(baseline):
@@ -129,11 +179,15 @@ def enter(baseline):
         return
     require(active(before.get(panel)), 'Physical panel unavailable')
     for wanted in baseline['workspaces']:
-        current_id = groups(baseline).get(wanted, wanted)
+        found = groups(baseline)
+        require(found is not None, 'Original workspace changed during setup')
+        current_id = found.get(wanted, wanted)
         if any(w['id'] == current_id and w['monitor'] == panel for w in query('workspaces')):
             move(current_id, virtual)
     wait_for(transferred, 'Original windows not transferred')
-    focus(groups(baseline).get(baseline['active'], baseline['active']))
+    found = groups(baseline)
+    require(found is not None, 'Original workspace changed during setup')
+    focus(found.get(baseline['active'], baseline['active']))
     require(active(monitors().get(virtual)) and transferred(), 'Virtual output or transfer changed before disable')
     ipc('eval', f'hl.monitor({{ output = "{panel}", disabled = true }})')
     wait_for(lambda: not active(monitors().get(panel)) and active(monitors().get(virtual)),
@@ -165,25 +219,12 @@ def restore(baseline):
         if w['monitor'] == virtual:
             require(w['id'] > 0 and w['name'] == str(w['id']), 'Unsupported remote workspace; panel restored')
             move(w['id'], panel)
-    # Restore original IDs by surviving window identity. Resolve cycles with
-    # a free temporary ID; never merge an unrelated workspace into a group.
-    for _ in range(len(baseline['workspaces']) * 3 + 1):
-        pending = {wanted: found for wanted, found in groups(baseline).items() if wanted != found}
-        if not pending:
-            break
-        occupied = {w['id'] for w in query('workspaces')}
-        wanted = next((w for w in pending if w not in occupied), None)
-        if wanted is None:
-            source = next(iter(pending))
-            destination = max(occupied | set(pending)) + 1
-        else:
-            source, destination = pending[wanted], wanted
-        ipc('dispatch', f'hl.dsp.workspace.change_id({{ workspace = "{source}", id = {destination} }})')
-    require(all(w == found for w, found in groups(baseline).items()), 'Original workspace IDs not restored')
+    restore_positions(baseline, monitors()[panel]['id'])
     focus(baseline['active'])
     require(physical(), 'Physical panel unavailable before virtual removal')
     require(not any(w['monitor'] == virtual and w['windows'] for w in query('workspaces')),
             'Virtual still contains windows')
+    print('Physical panel verified before virtual removal', file=sys.stderr, flush=True)
     if virtual in monitors():
         ipc('output', 'remove', virtual)
     wait_for(lambda: virtual not in monitors(), 'Virtual output still present')
@@ -212,10 +253,8 @@ def restore(baseline):
     ipc('reload', 'config-only')
     time.sleep(0.5)
     require(physical() and virtual not in monitors(), 'Monitor state changed after reload')
-    require(all(w == found for w, found in groups(baseline).items()), 'Workspace IDs changed after reload')
-    current = windows()
-    require(all(current[a]['monitor'] == monitors()[panel]['id'] for a, w in baseline['windows'].items()
-                if a in current and current[a]['pid'] == w['pid']), 'Original windows on wrong panel')
+    require(original_positions(baseline, monitors()[panel]['id']), 'Original window positions changed after reload')
+    current = survivors(baseline)
     if baseline['focus'] in current and current[baseline['focus']]['workspace'] == baseline['active']:
         ipc('dispatch', f'hl.dsp.focus({{ window = "address:{baseline["focus"]}" }})')
     require(all(p.read_bytes() == base64.b64decode(baseline['files'][str(p)]) for p in paths),
@@ -230,12 +269,33 @@ def main():
     action, signature, virtual = sys.argv[1:]
     require(Path(signature).name == signature and signature not in ('', '.', '..'), 'Invalid Hyprland instance')
     require(virtual.startswith('gliff-') and virtual[6:].isdigit(), 'Invalid virtual output')
-    folder = Path(os.environ['XDG_RUNTIME_DIR']) / 'po-link-workspaces'
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'po-link-workspaces'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(folder.stat().st_uid == os.getuid() and folder.stat().st_mode & 0o077 == 0,
+            'Workspace recovery directory must be private')
     snapshot = folder / (signature + '.json')
-    with (folder / (signature + '.lock')).open('a') as lock:
+    with (folder / 'transaction.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == 'recover-pending':
+            # A restarted compositor cannot preserve the previous window addresses.
+            # Recover only the persistent Omarchy state after verifying the new panel.
+            for pending in sorted(folder.glob('*.json')):
+                baseline = json.loads(pending.read_text())
+                virtual = baseline['virtual']
+                snapshot = pending
+                if pending.stem != signature:
+                    require(not any(i['instance'] == pending.stem for i in json.loads(command('hyprctl', 'instances', '-j'))),
+                            'Another compositor still owns recovery')
+                    require(set(monitors()) == {baseline['panel']}, 'New compositor panel unavailable')
+                    require(active(monitors()[baseline['panel']]), 'New compositor panel inactive')
+                    # Window identities from a previous compositor are invalid.
+                    baseline['windows'] = {}
+                    baseline['focus'] = None
+                    baseline['active'] = monitors()[baseline['panel']]['activeWorkspace']['id']
+                restore(baseline)
+            return
         if action == 'prepare':
+            require(not any(folder.glob('*.json')), 'Outstanding workspace recovery')
             prepare()
         elif action == 'recover' and not snapshot.exists():
             return

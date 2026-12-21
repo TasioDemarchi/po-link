@@ -116,3 +116,27 @@ fn rejects_public_runtime_directory() {
     assert!(!host.0.wait().unwrap().success());
     assert!(!path.exists());
 }
+
+#[test]
+fn recovers_stale_socket_after_sigkill() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.path().join("control.sock");
+    let mut host = start(&path);
+    wait_ready(&mut host, &path);
+    host.0.kill().unwrap();
+    host.0.wait().unwrap();
+    assert!(path.exists());
+    let mut restarted = start(&path);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while UnixStream::connect(&path).is_err() {
+        assert!(restarted.0.try_wait().unwrap().is_none());
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        request(&path, b"{\"version\":1,\"type\":\"hello\"}\n")["type"],
+        "hello"
+    );
+    stop(&mut restarted, libc::SIGTERM);
+}

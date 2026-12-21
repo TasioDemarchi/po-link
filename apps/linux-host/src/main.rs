@@ -1,6 +1,7 @@
 mod lan;
 mod power;
 mod protocol;
+mod recovery;
 mod security;
 mod video;
 
@@ -40,6 +41,7 @@ fn install_signal_handlers() -> io::Result<()> {
 struct Socket {
     listener: UnixListener,
     path: PathBuf,
+    _lock: fs::File,
 }
 
 impl Socket {
@@ -62,9 +64,35 @@ impl Socket {
             ));
         }
 
-        // Never unlink an existing path, which might belong to a running instance.
+        // The lock survives abrupt process termination; only its owner may
+        // remove a stale socket, and never a regular file or live listener.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock()?;
+        if let Ok(metadata) = fs::symlink_metadata(&path) {
+            use std::os::unix::fs::FileTypeExt;
+            if !metadata.file_type().is_socket()
+                || metadata.uid() != unsafe { libc::geteuid() }
+                || !UnixStream::connect(&path)
+                    .is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "control path already in use",
+                ));
+            }
+            fs::remove_file(&path)?;
+        }
         let listener = UnixListener::bind(&path)?;
-        let socket = Self { listener, path };
+        let socket = Self {
+            listener,
+            path,
+            _lock: lock,
+        };
         fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o600))?;
         socket.listener.set_nonblocking(true)?;
         Ok(socket)
@@ -145,6 +173,11 @@ fn run(
             io::Error::new(error.kind(), format!("lid inhibitor unavailable: {error}"))
         })?;
     let socket = Socket::bind(path)?;
+    let _video_lock = recovery::host_lock(inhibit_lid || state_dir.is_some())?;
+    if _video_lock.is_some() {
+        recovery::wait_for_watchdog()?;
+        recovery::recover_pending()?;
+    }
     let network = lan_address.map(lan::Lan::bind).transpose()?;
     let mut security = match (lan_address, state_dir) {
         (Some(scope), Some(directory)) => {

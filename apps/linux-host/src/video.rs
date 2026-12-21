@@ -18,10 +18,28 @@ pub struct Engine {
     pipe: UnixStream,
     interactive: bool,
     lid_lease: Option<LidLease>,
+    _watchdog: Option<crate::recovery::Watchdog>,
 }
 
 impl Engine {
     pub fn start(binary: &Path, fps: u32, interactive: bool, lid_policy: bool) -> io::Result<Self> {
+        if interactive && lid_policy {
+            let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")
+                .map_err(|_| io::Error::other("missing Hyprland instance"))?;
+            let status = Command::new("/usr/bin/python3")
+                .args([
+                    "-c",
+                    include_str!("lid_policy.py"),
+                    "check",
+                    &signature,
+                    "gliff-1",
+                    "-",
+                ])
+                .status()?;
+            if !status.success() {
+                return Err(io::Error::other("unsupported lid binding"));
+            }
+        }
         let (pipe, child_pipe) = UnixStream::pair()?;
         pipe.set_nonblocking(true)?;
         let input = OwnedFd::from(child_pipe.try_clone()?);
@@ -29,7 +47,17 @@ impl Engine {
         let lid_lease = (interactive && lid_policy)
             .then(LidLease::acquire)
             .transpose()?;
+        let watchdog = if interactive {
+            Some(crate::recovery::Watchdog::start(
+                lid_lease.as_ref().map(LidLease::directory),
+            )?)
+        } else {
+            None
+        };
         let mut command = Command::new(binary);
+        if let Some(watchdog) = &watchdog {
+            watchdog.protect_engine(&mut command);
+        }
         command
             .env_remove("PO_LINK_LID_LEASE_DIR")
             .env_remove("PO_LINK_LID_SCRIPT");
@@ -69,6 +97,7 @@ impl Engine {
             pipe,
             interactive,
             lid_lease,
+            _watchdog: watchdog,
         })
     }
 
@@ -162,6 +191,29 @@ fn relay(
 ) -> io::Result<()> {
     tls.set_buffer_limit(Some(256 * 1024));
     net.set_nodelay(true)?;
+    // TCP keepalive covers idle peers (including a paused viewport); USER_TIMEOUT
+    // bounds retransmissions when the network silently discards outstanding data.
+    use std::os::fd::AsRawFd;
+    for (level, option, value) in [
+        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 5),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 2),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 3),
+        (libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, 12_000),
+    ] {
+        let result = unsafe {
+            libc::setsockopt(
+                net.as_raw_fd(),
+                level,
+                option,
+                (&value as *const libc::c_int).cast(),
+                std::mem::size_of_val(&value) as libc::socklen_t,
+            )
+        };
+        if result != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
     let mut inbound = [0; 64 * 1024];
     let mut input = 0..0;
     let mut outgoing = [0; 64 * 1024];

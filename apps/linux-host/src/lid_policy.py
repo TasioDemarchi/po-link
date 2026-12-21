@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 DEFAULT_CLOSE = '/usr/bin/omarchy-system-lid-close'
+DEFAULT_COMMAND = 'omarchy-system-lid-close'
+HYPRLAND_COMMIT = '11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947'
 DESCRIPTION = 'po-link authenticated lid continuity'
 SWITCHES = {'Lid Switch', 'Apple SMC power/lid events', 'cros_ec_buttons', 'gpio-keys'}
 
@@ -73,6 +75,46 @@ def binds(key):
     return [b for b in query('binds') if b['key'] == key and not b['modmask']]
 
 
+def matches_binding(binding, key, command_line, description=''):
+    # Hyprland 0.57.2 exposes a Lua registry reference, not the command, in
+    # binds[].arg. The pinned exec_cmd C closure captures command and rule.
+    # Fail closed on an unknown ABI or any extra bind option.
+    expected = {'locked': True, 'mouse': False, 'release': False, 'repeat': False,
+                'longPress': False, 'non_consuming': False, 'auto_consuming': False,
+                'has_description': bool(description), 'modmask': 0, 'submap': '',
+                'submap_universal': 'false', 'key': key, 'keycode': 0, 'catch_all': False,
+                'description': description, 'allow_input_capture': False,
+                'dispatcher': 'HL.Dispatcher(exec_cmd)'}
+    if (not signature.startswith(HYPRLAND_COMMIT + '_') or set(binding) != set(expected) | {'arg'}
+            or not all(binding.get(k) == v for k, v in expected.items())):
+        return False
+    ref = binding.get('arg', '')
+    if not isinstance(ref, str) or not ref.isascii() or not ref.isdecimal():
+        return False
+    code = f"""local f = debug.getregistry()[{int(ref)}]
+if type(f) ~= 'function' then return false end
+local info = debug.getinfo(f, 'Su')
+local _, cmd = debug.getupvalue(f, 1)
+local _, rule = debug.getupvalue(f, 2)
+return info.what == 'C' and info.nups == 2 and cmd == {json.dumps(command_line)} and rule == nil"""
+    return hypr('repl', code) == 'true'
+
+
+def default_binding():
+    devices = [s['name'] for s in query('devices')['switches'] if s['name'] in SWITCHES]
+    if len(devices) != 1:
+        raise RuntimeError('Unsupported lid switch configuration')
+    key = 'switch:on:' + devices[0]
+    original = binds(key)
+    if len(original) != 1 or not matches_binding(original[0], key, DEFAULT_COMMAND):
+        raise RuntimeError('Expected exact Omarchy default lid binding')
+    return key
+
+
+def guarded_command():
+    return shlex.join(['/usr/bin/python3', str(directory / 'handler.py'), 'on-close', signature, virtual, str(directory)]) + ' || ' + DEFAULT_CLOSE
+
+
 def rebind(key, command_line, description=None):
     desc = f', description = {json.dumps(description)}' if description else ''
     evaluated(f'hl.unbind({json.dumps(key)}); '
@@ -94,14 +136,16 @@ def on_close():
 
 def release_policy(key=None):
     try:
-        if key is None:
-            owned = [b['key'] for b in query('binds') if b['description'] == DESCRIPTION]
-        else:
-            current = binds(key)
-            owned = [key] if not current or any(b['description'] == DESCRIPTION for b in current) else []
-        for binding in owned:
-            rebind(binding, 'omarchy-system-lid-close')
-            if len(binds(binding)) != 1 or binds(binding)[0]['description'] == DESCRIPTION:
+        candidates = [b for b in query('binds') if b['description'] == DESCRIPTION
+                      and (key is None or b['key'] == key)]
+        for binding in candidates:
+            binding_key = binding['key']
+            if (binds(binding_key) != [binding]
+                    or not matches_binding(binding, binding_key, guarded_command(), DESCRIPTION)):
+                raise RuntimeError('Unrecognized lid binding; preserve it')
+            rebind(binding_key, DEFAULT_COMMAND)
+            restored = binds(binding_key)
+            if len(restored) != 1 or not matches_binding(restored[0], binding_key, DEFAULT_COMMAND):
                 raise RuntimeError('Default lid binding not restored')
     finally:
         try:
@@ -115,23 +159,18 @@ def release_policy(key=None):
 def guard():
     if not held(directory / 'transport.lock') or not unlocked() or not virtual_only() or lid_closed():
         raise RuntimeError('Lid continuity requires an unlocked, active remote desktop and an open lid')
-    devices = [s['name'] for s in query('devices')['switches'] if s['name'] in SWITCHES]
-    if len(devices) != 1:
-        raise RuntimeError('Unsupported lid switch configuration')
-    key = 'switch:on:' + devices[0]
-    original = binds(key)
-    if len(original) != 1 or not original[0]['locked'] or original[0]['description'] \
-            or original[0]['dispatcher'] != 'HL.Dispatcher(exec_cmd)':
-        raise RuntimeError('Expected Omarchy default lid binding')
+    key = default_binding()
     path = directory / 'handler.py'
     path.write_text(os.environ['PO_LINK_LID_SCRIPT'])
-    handler = shlex.join(['/usr/bin/python3', str(path), 'on-close', signature, virtual, str(directory)])
-    handler += ' || ' + DEFAULT_CLOSE
+    handler = guarded_command()
     with (directory / 'guard.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            if default_binding() != key:
+                raise RuntimeError('Lid binding changed before activation')
             rebind(key, handler, DESCRIPTION)
-            if len(binds(key)) != 1 or binds(key)[0]['description'] != DESCRIPTION:
+            current = binds(key)
+            if len(current) != 1 or not matches_binding(current[0], key, handler, DESCRIPTION):
                 raise RuntimeError('Lid binding not verified')
             print('Lid continuity active', file=sys.stderr, flush=True)
             while held(directory / 'transport.lock'):
@@ -152,7 +191,9 @@ def main():
     global signature, virtual, directory
     action, signature, virtual, path = sys.argv[1:]
     directory = Path(path)
-    if action == 'guard':
+    if action == 'check':
+        default_binding()
+    elif action == 'guard':
         guard()
     elif action == 'on-close':
         on_close()

@@ -398,6 +398,11 @@ impl Security {
                 return protocol::error("video_busy");
             }
             self.video.take();
+            match crate::recovery::watchdog_pending() {
+                Ok(true) => return protocol::error("video_busy"),
+                Err(_) => return protocol::error("video_unavailable"),
+                Ok(false) => {}
+            }
             if !crate::power::desktop_unlocked() {
                 return protocol::error("video_unavailable");
             }
