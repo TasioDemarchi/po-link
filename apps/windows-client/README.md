@@ -54,3 +54,7 @@ El código y las referencias de diseño se describen en [DESIGN.md](../../DESIGN
 ## Instalación privada (T19)
 
 Usar [el procedimiento T19](../../docs/h5-t19-instalacion.md) con el motor local compilado según las versiones aprobadas. El acceso directo po-link configura las rutas del motor y puente automáticamente y conserva los datos de usuario al desinstalar/reinstalar.
+
+### Vinculación por aprobación local
+
+Con la inscripción segura completada durante la instalación ([procedimiento H5](../../docs/h5-vinculacion-aprobacion-local.md)), seleccionar y comprobar Omarchy, pulsar Vincular equipo y aceptar el aviso local en la notebook. La identidad TLS se verifica con la huella inscrita. El acceso directo y la ventana WPF usan el icono propio de po-link.

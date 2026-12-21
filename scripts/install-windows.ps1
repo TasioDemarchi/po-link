@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Install','Uninstall')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Install','Uninstall','EnrollHost')][string]$Action,
     [string]$Renderer,
     [string]$GliffSource,
     [string]$DotnetRoot,
@@ -10,6 +10,36 @@ $ErrorActionPreference = 'Stop'
 $app = Join-Path $env:LOCALAPPDATA 'po-link\app'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'po-link.lnk'
 $marker = Join-Path $app 'installed-by-po-link'
+
+if ($Action -eq 'EnrollHost') {
+    # Read enrollment only from a verified administrative channel's stdin.
+    # Do not put the enrollment token in command-line arguments or logs.
+    try { $data = [Console]::In.ReadToEnd() | ConvertFrom-Json }
+    catch { throw 'Invalid enrollment response.' }
+    if ($data.version -ne 1 -or $data.type -ne 'pair_enrolled' -or
+        $data.fingerprint -cnotmatch '^[0-9A-Fa-f]{64}$' -or
+        $data.enrollment_token -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid enrollment response.' }
+    $directory = Split-Path $app -Parent
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    if (Test-Path (Join-Path $directory 'link.v1')) { throw 'Revoke the existing link before enrolling.' }
+    $lock = [IO.File]::Open((Join-Path $directory 'link.v1.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        if (Test-Path (Join-Path $directory 'link.v1')) { throw 'Revoke the existing link before enrolling.' }
+        Add-Type -AssemblyName System.Security
+        $plain = [Text.Encoding]::UTF8.GetBytes((@{ HostFingerprint=$data.fingerprint; EnrollmentToken=$data.enrollment_token } | ConvertTo-Json -Compress))
+        try { $cipher = [Security.Cryptography.ProtectedData]::Protect($plain, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser) }
+        finally { [Array]::Clear($plain,0,$plain.Length) }
+        $target = Join-Path $directory 'enrollment.v1'
+        $temporary = $target + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+        try {
+            [IO.File]::WriteAllBytes($temporary,$cipher)
+            if (Test-Path $target) { [IO.File]::Replace($temporary,$target,$null) }
+            else { [IO.File]::Move($temporary,$target) }
+        } finally { if (Test-Path $temporary) { Remove-Item -LiteralPath $temporary } }
+        Write-Output 'Secure installation enrollment stored for this Windows user.'
+    } finally { $lock.Dispose() }
+    return
+}
 
 if ($Action -eq 'Uninstall') {
     if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw 'No managed installation found.' }

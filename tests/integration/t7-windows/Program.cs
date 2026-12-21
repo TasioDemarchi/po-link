@@ -51,6 +51,16 @@ if (args is ["--review-prepare-ui", var staleAddress])
 }
 
 // T15's isolated native window check receives consent through stdin.
+if (args is ["--approval-negative", var approvalAddress])
+{
+    await ApprovalRegression.CheckAsync(approvalAddress);
+    return;
+}
+if (args is ["--approval-pending"])
+{
+    await ApprovalRegression.CheckPendingAsync();
+    return;
+}
 if (args is ["--t15-pair"])
 {
     using var instance = LinkCredentialStore.AcquireInstanceLock();

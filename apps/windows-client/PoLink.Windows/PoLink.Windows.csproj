@@ -5,7 +5,11 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets\po-link.ico</ApplicationIcon>
     <AssemblyName>PoLink.Windows</AssemblyName>
     <RootNamespace>PoLink.Windows</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\po-link.ico" />
+  </ItemGroup>
 </Project>

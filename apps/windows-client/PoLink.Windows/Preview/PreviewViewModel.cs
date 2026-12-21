@@ -384,6 +384,13 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void NavigateTo(PreviewScreen screen)
     {
+        if (IsLive && Screen == PreviewScreen.Pair && Pair == PairState.Waiting && networkOperation is not null)
+        {
+            networkOperation.Cancel();
+            LanStatus = "Cancelando solicitud…";
+            Notify();
+            return;
+        }
         timer.Stop();
         pendingTransition = null;
         CancelNetwork();
@@ -441,11 +448,29 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private async Task RunLanActionAsync(string action)
     {
+        if (Pair == PairState.Waiting && networkOperation is not null)
+        {
+            if (action == "Cancel") NavigateTo(PreviewScreen.Home);
+            return;
+        }
         CancelNetwork();
         if (action == "Cancel") { NavigateTo(PreviewScreen.Home); return; }
         if (action == "Finish") { NavigateTo(PreviewScreen.Home); return; }
         if (action == "Authorize" && CanAuthorize)
         {
+            PairEnrollment? enrollment;
+            try { enrollment = PairEnrollmentStore.Load(); }
+            catch (Exception error) when (IsControlError(error))
+            {
+                LanStatus = "No se pudo verificar la inscripción de instalación. Revisá la configuración del vínculo.";
+                Notify();
+                return;
+            }
+            if (enrollment is not null)
+            {
+                await RunPairAsync(enrollment);
+                return;
+            }
             PairFingerprint = "";
             PairCode = "";
             Pair = PairState.Authorization;
@@ -508,24 +533,38 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         }
     }
 
-    private async Task RunPairAsync()
+    private async Task RunPairAsync(PairEnrollment? enrollment = null)
     {
         if (credential is not null || confirmedAddress is null) return;
         var operation = new CancellationTokenSource();
         networkOperation = operation;
         var saved = false;
+        LinkCredential? candidate = null;
+        if (enrollment is not null) Pair = PairState.Waiting;
         LanStatus = "Estableciendo canal seguro…";
         Notify();
         try
         {
-            var code = SecureControl.NormalizePairCode(PairCode);
-            var candidate = SecureControl.CreateCredential(confirmedAddress, PairFingerprint);
+            var code = enrollment is null ? SecureControl.NormalizePairCode(PairCode) : null;
+            candidate = SecureControl.CreateCredential(confirmedAddress, enrollment?.HostFingerprint ?? PairFingerprint);
             // Persist before sending so that loss of the success response can be resolved by authentication.
             LinkCredentialStore.Save(candidate);
             credential = candidate;
             manualAddress = candidate.Address;
             saved = true;
-            await SecureControl.PairAsync(candidate, code, operation.Token);
+            if (enrollment is null)
+                await SecureControl.PairAsync(candidate, code!, operation.Token);
+            else
+            {
+                await SecureControl.RequestApprovalAsync(candidate, enrollment, operation.Token);
+                if (networkOperation == operation)
+                {
+                    LanStatus = "Solicitud enviada. Autorizá el vínculo en Omarchy.";
+                    Notify();
+                }
+                await SecureControl.WaitForApprovalAsync(candidate, operation.Token);
+                operation.Token.ThrowIfCancellationRequested();
+            }
             if (networkOperation != operation) return;
             linked = true;
             Pair = PairState.Linked;
@@ -534,18 +573,48 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         }
         catch (Exception error) when (IsControlError(error))
         {
-            if (saved && error is SecureControlException or AuthenticationException)
+            var discard = saved && error is SecureControlException or AuthenticationException;
+            if (enrollment is not null && saved && candidate is not null)
+            {
+                // Cancel the exact candidate. If the final poll already committed,
+                // keep its DPAPI credential so normal authentication can reconcile.
+                try
+                {
+                    await SecureControl.CancelApprovalAsync(candidate, CancellationToken.None);
+                    discard = true;
+                }
+                catch (Exception cleanup) when (IsControlError(cleanup))
+                {
+                    if (cleanup is SecureControlException { Code: "already_linked" })
+                    {
+                        discard = false;
+                        if (operation.IsCancellationRequested)
+                        {
+                            try
+                            {
+                                await SecureControl.RevokeAsync(candidate, CancellationToken.None);
+                                discard = true;
+                            }
+                            catch (Exception revoke) when (IsControlError(revoke)) { }
+                        }
+                    }
+                }
+            }
+            if (discard)
             {
                 try { LinkCredentialStore.Delete(); credential = null; }
                 catch (Exception cleanup) when (IsControlError(cleanup)) { LinkStatus = "No se pudo retirar la credencial local."; }
             }
             if (networkOperation != operation) return;
+            if (enrollment is not null) Pair = PairState.Discovery;
             LanStatus = ControlErrorMessage(error);
             if (credential is not null)
             {
                 LinkStatus = "Resultado incierto. Comprobá el vínculo guardado desde el inicio.";
                 LanStatus = LinkStatus;
             }
+            if (enrollment is not null && operation.IsCancellationRequested)
+                NavigateTo(PreviewScreen.Home);
         }
         finally { PairCode = ""; FinishOperation(operation); }
     }

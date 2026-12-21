@@ -29,8 +29,8 @@ while true; do
         1) start_service ;;
         2)
             if start_service; then
-                printf '\nIngresá la huella (fingerprint) y el código (pair_code) en Windows. Válido por 120 segundos.\n'
-                "$host" --socket "$socket" --local pair_prepare
+                printf '\nAbrí po-link en Windows y solicitá el vínculo. Autorizá la notificación que aparezca en Omarchy.\n'
+                printf 'Para una instalación nueva sin inscripción, consultá el procedimiento de instalación segura.\n'
             fi ;;
         3)
             read -r -p '¿Revocar el dispositivo vinculado? [s/N] ' confirm || exit 0

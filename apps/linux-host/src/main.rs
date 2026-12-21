@@ -218,7 +218,7 @@ fn run_from_arguments() -> io::Result<()> {
     let invalid = || {
         io::Error::new(
         io::ErrorKind::InvalidInput,
-            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke",
+            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke|pair_enroll",
     )
     };
     let mut flag = args.next().ok_or_else(invalid)?;

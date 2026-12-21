@@ -12,13 +12,13 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{IpAddr, TcpListener, TcpStream},
     os::unix::{
         fs::{MetadataExt, OpenOptionsExt},
         io::AsRawFd,
     },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{atomic::Ordering, Arc},
     time::{Duration, Instant},
 };
@@ -67,6 +67,8 @@ struct Identity {
     certificate: Vec<u8>,
     private_key: Vec<u8>,
     client_digest: Option<[u8; 32]>,
+    #[serde(default)]
+    enrollment_digest: Option<[u8; 32]>,
 }
 
 struct Store {
@@ -138,6 +140,7 @@ impl Store {
                     certificate: cert.der().to_vec(),
                     private_key: signing_key.serialize_der(),
                     client_digest: None,
+                    enrollment_digest: None,
                 };
                 self.save(&identity)?;
                 Ok(identity)
@@ -193,6 +196,7 @@ struct SecureRequest {
     kind: String,
     client_token: Option<String>,
     pair_code: Option<String>,
+    enrollment_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -216,10 +220,85 @@ impl Consent {
     }
 }
 
+// One request from the enrolled Windows installation at a time. The token
+// is bound to the TLS request; a desktop notification never receives a secret.
+struct Approval {
+    digest: [u8; 32],
+    expires: Instant,
+    notification: Option<Child>,
+    approved: bool,
+}
+
+impl Approval {
+    fn start(digest: [u8; 32], peer: IpAddr) -> io::Result<Self> {
+        let notification = Command::new("/usr/bin/notify-send")
+            .args([
+                "--app-name=po-link", "--urgency=critical", "--transient", "--expire-time=120000",
+                "--action=approve=Autorizar", "--action=deny=Rechazar", "--",
+                "po-link · Solicitud de vínculo",
+                &format!("La PC Windows inscrita ({peer}) solicita vincularse. ¿Autorizar acceso remoto?"),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        Ok(Self {
+            digest,
+            expires: Instant::now() + CONSENT_LIFETIME,
+            notification: Some(notification),
+            approved: false,
+        })
+    }
+
+    fn matches(&self, digest: &[u8; 32]) -> bool {
+        bool::from(self.digest.ct_eq(digest))
+    }
+
+    fn poll(&mut self) {
+        if Instant::now() >= self.expires {
+            self.approved = false;
+            self.close();
+            return;
+        }
+        let Some(child) = self.notification.as_mut() else {
+            return;
+        };
+        match child.try_wait() {
+            Ok(None) => {}
+            Ok(Some(status)) => {
+                let mut response = String::new();
+                self.approved = status.success()
+                    && child
+                        .stdout
+                        .take()
+                        .is_some_and(|mut output| output.read_to_string(&mut response).is_ok())
+                    && response.trim() == "approve"
+                    && crate::power::desktop_unlocked();
+                self.notification.take();
+            }
+            Err(_) => self.close(),
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some(mut child) = self.notification.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for Approval {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 pub struct Security {
     store: Store,
     identity: Identity,
     consent: Option<Consent>,
+    approval: Option<Approval>,
     config: Arc<ServerConfig>,
     listener: TcpListener,
     scope: LanAddress,
@@ -259,6 +338,7 @@ impl Security {
             store,
             identity,
             consent: None,
+            approval: None,
             config: Arc::new(config),
             listener,
             scope,
@@ -281,6 +361,7 @@ impl Security {
             }
             "pair_prepare" => match random::<16>() {
                 Ok(code) => {
+                    self.approval = None;
                     self.consent = Some(Consent {
                         digest: hash(&code),
                         expires: Instant::now() + CONSENT_LIFETIME,
@@ -289,12 +370,128 @@ impl Security {
                 }
                 Err(_) => protocol::error("storage_error"),
             },
+            "pair_enroll" => self.enroll(),
             "pair_status" => {
                 json!({"version":1,"type":"pair_status","fingerprint":hex(&hash(&self.identity.certificate)),"linked":self.identity.client_digest.is_some()})
             }
             "pair_revoke" => self.revoke(),
             _ => protocol::handle(data),
         }
+    }
+
+    fn enroll(&mut self) -> Value {
+        if self.identity.client_digest.is_some() {
+            return protocol::error("already_linked");
+        }
+        let Ok(token) = random::<32>() else {
+            return protocol::error("storage_error");
+        };
+        let previous = self.identity.enrollment_digest;
+        self.identity.enrollment_digest = Some(hash(&token));
+        if self.store.save(&self.identity).is_err() {
+            self.identity.enrollment_digest = previous;
+            return protocol::error("storage_error");
+        }
+        self.consent = None;
+        self.approval = None;
+        json!({"version":1,"type":"pair_enrolled","fingerprint":hex(&hash(&self.identity.certificate)),"enrollment_token":hex(&token)})
+    }
+
+    fn request_approval(
+        &mut self,
+        request: &SecureRequest,
+        digest: [u8; 32],
+        peer: IpAddr,
+    ) -> Value {
+        let Some(enrollment) = request.enrollment_token.as_deref().and_then(decode::<32>) else {
+            return protocol::error("pairing_denied");
+        };
+        let enrollment_digest = hash(&enrollment);
+        if !self
+            .identity
+            .enrollment_digest
+            .is_some_and(|expected| bool::from(expected.ct_eq(&enrollment_digest)))
+            || bool::from(enrollment_digest.ct_eq(&digest))
+        {
+            return protocol::error("pairing_denied");
+        }
+        if self.identity.client_digest.is_some() {
+            return protocol::error("already_linked");
+        }
+        if self
+            .consent
+            .as_ref()
+            .is_some_and(|consent| Instant::now() < consent.expires)
+        {
+            return protocol::error("pair_busy");
+        }
+        if let Some(approval) = &self.approval {
+            return if approval.matches(&digest) {
+                json!({"version":1,"type":"pair_pending"})
+            } else {
+                protocol::error("pair_busy")
+            };
+        }
+        if !crate::power::desktop_unlocked() {
+            return protocol::error("pairing_denied");
+        }
+        match Approval::start(digest, peer) {
+            Ok(approval) => {
+                self.approval = Some(approval);
+                json!({"version":1,"type":"pair_pending"})
+            }
+            Err(_) => protocol::error("pairing_denied"),
+        }
+    }
+
+    fn poll_approval(&mut self, digest: [u8; 32]) -> Value {
+        if let Some(expected) = self.identity.client_digest {
+            return if bool::from(expected.ct_eq(&digest)) {
+                json!({"version":1,"type":"paired"})
+            } else {
+                protocol::error("already_linked")
+            };
+        }
+        let Some(approval) = self
+            .approval
+            .as_ref()
+            .filter(|approval| approval.matches(&digest))
+        else {
+            return protocol::error("pairing_denied");
+        };
+        if approval.notification.is_some() {
+            return protocol::error("pair_pending");
+        }
+        if !approval.approved
+            || Instant::now() >= approval.expires
+            || !crate::power::desktop_unlocked()
+        {
+            self.approval = None;
+            return protocol::error("pairing_denied");
+        }
+        match self.change_digest(Some(digest)) {
+            Ok(()) => json!({"version":1,"type":"paired"}),
+            Err(_) => protocol::error("storage_error"),
+        }
+    }
+
+    fn cancel_approval(&mut self, digest: [u8; 32]) -> Value {
+        if self
+            .identity
+            .client_digest
+            .is_some_and(|expected| bool::from(expected.ct_eq(&digest)))
+        {
+            // Cancellation may race the final poll; report the committed state.
+            return protocol::error("already_linked");
+        }
+        if self
+            .approval
+            .as_ref()
+            .is_some_and(|approval| approval.matches(&digest))
+        {
+            self.approval = None;
+        }
+        json!({"version":1,"type":"pair_cancelled"})
     }
 
     fn change_digest(&mut self, digest: Option<[u8; 32]>) -> io::Result<()> {
@@ -305,6 +502,7 @@ impl Security {
             return Err(error);
         }
         self.consent = None;
+        self.approval = None;
         Ok(())
     }
 
@@ -318,7 +516,7 @@ impl Security {
         }
     }
 
-    fn remote(&mut self, data: &[u8], engine: &mut Option<video::Engine>) -> Value {
+    fn remote(&mut self, data: &[u8], engine: &mut Option<video::Engine>, peer: IpAddr) -> Value {
         let (request, max_fps) = match serde_json::from_slice::<VideoRequest>(data) {
             Ok(video) if matches!(video.kind.as_str(), "video_open" | "interactive_open") => (
                 SecureRequest {
@@ -326,6 +524,7 @@ impl Security {
                     kind: video.kind,
                     client_token: video.client_token,
                     pair_code: None,
+                    enrollment_token: None,
                 },
                 Some(video.max_fps),
             ),
@@ -339,7 +538,14 @@ impl Security {
         }
         if !matches!(
             request.kind.as_str(),
-            "pair" | "authenticate" | "revoke" | "video_open" | "interactive_open"
+            "pair"
+                | "pair_request"
+                | "pair_poll"
+                | "pair_cancel"
+                | "authenticate"
+                | "revoke"
+                | "video_open"
+                | "interactive_open"
         ) {
             return protocol::error("unsupported_type");
         }
@@ -351,6 +557,15 @@ impl Security {
             });
         };
         let digest = hash(&token);
+        if request.kind == "pair_request" {
+            if request.pair_code.is_some() {
+                return protocol::error("invalid_request");
+            }
+            return self.request_approval(&request, digest, peer);
+        }
+        if request.enrollment_token.is_some() {
+            return protocol::error("invalid_request");
+        }
         if request.kind == "pair" {
             if self.identity.client_digest.is_some() {
                 return protocol::error("already_linked");
@@ -372,6 +587,12 @@ impl Security {
         }
         if request.pair_code.is_some() {
             return protocol::error("invalid_request");
+        }
+        if request.kind == "pair_poll" {
+            return self.poll_approval(digest);
+        }
+        if request.kind == "pair_cancel" {
+            return self.cancel_approval(digest);
         }
         if !self
             .identity
@@ -419,9 +640,15 @@ impl Security {
     }
 
     pub fn poll(&mut self) -> io::Result<()> {
+        if let Some(approval) = self.approval.as_mut() {
+            approval.poll();
+            if Instant::now() >= approval.expires {
+                self.approval = None;
+            }
+        }
         match self.listener.accept() {
             Ok((stream, peer)) if self.scope.contains(peer) => {
-                if let Err(error) = self.accept(stream) {
+                if let Err(error) = self.accept(stream, peer.ip()) {
                     eprintln!("secure connection failed: {:?}", error.kind());
                 }
             }
@@ -436,7 +663,7 @@ impl Security {
         Ok(())
     }
 
-    fn accept(&mut self, stream: TcpStream) -> io::Result<()> {
+    fn accept(&mut self, stream: TcpStream, peer: IpAddr) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let connection = ServerConnection::new(self.config.clone()).map_err(|_| failure())?;
@@ -446,7 +673,7 @@ impl Security {
         };
         let mut tls = StreamOwned::new(connection, wire);
         let mut engine = None;
-        exchange(&mut tls, |data| self.remote(data, &mut engine))?;
+        exchange(&mut tls, |data| self.remote(data, &mut engine, peer))?;
         if let Some(engine) = engine {
             self.video = Some(engine.serve(tls.conn, tls.sock.stream));
             return Ok(());
@@ -490,7 +717,10 @@ impl Write for DeadlineStream {
 }
 
 pub fn local_command(path: &Path, command: &str) -> io::Result<()> {
-    if !matches!(command, "pair_prepare" | "pair_status" | "pair_revoke") {
+    if !matches!(
+        command,
+        "pair_prepare" | "pair_status" | "pair_revoke" | "pair_enroll"
+    ) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "unknown local command",
@@ -527,6 +757,20 @@ mod tests {
             expires: Instant::now(),
         };
         assert!(!expired.authorizes(&code));
+    }
+
+    #[test]
+    fn expired_approval_cannot_remain_authorized() {
+        let mut approval = Approval {
+            digest: hash(&[42; 32]),
+            expires: Instant::now(),
+            notification: None,
+            approved: true,
+        };
+        assert!(approval.matches(&hash(&[42; 32])));
+        assert!(!approval.matches(&hash(&[43; 32])));
+        approval.poll();
+        assert!(!approval.approved);
     }
 
     #[test]

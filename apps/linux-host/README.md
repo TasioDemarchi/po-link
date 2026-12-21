@@ -110,3 +110,7 @@ El cierre de tapa sin bloqueo se limita a una sesión interactiva autenticada y 
 ### Recuperación T16
 
 Antes de iniciar el motor interactivo el host arma `po-link-recovery.service`, una unidad transitoria del gestor systemd de usuario, con una concesión exclusiva mantenida por host y motor. El watchdog espera el cierre de esa concesión y recupera los snapshots pendientes mediante el mismo helper de T13. El motor termina al morir el host. Las aperturas de video esperan que termine la recuperación anterior. El servicio recupera el estado pendiente al arrancar y el socket de control obsoleto solamente si su bloqueo está libre y el socket rechaza conexiones. El snapshot se conserva cuando falla la restauración. Consultá [T16](../../docs/h4-t16-recuperacion.md) para el mecanismo y la evidencia.
+
+## Vinculación por aprobación local
+
+[Inscripción segura H5](../../docs/h5-vinculacion-aprobacion-local.md) añade `pair_enroll` exclusivamente local para transferir por canal administrativo verificado la huella y secreto de inscripción. Los dispositivos inscritos solicitan autorización mediante aviso nativo de Omarchy con Autorizar/Rechazar; el secreto no concede acceso y no debe mostrarse ni registrarse.

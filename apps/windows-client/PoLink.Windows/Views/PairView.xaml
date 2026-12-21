@@ -75,6 +75,11 @@
                     <PasswordBox x:Name="PairCodeInput" Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" Padding="8" AutomationProperties.Name="Código de autorización local" PasswordChanged="OnPairCodeChanged" IsVisibleChanged="OnPairCodeVisibilityChanged" IsEnabled="{Binding CanProbe}"/>
                     <Button Content="Autorizar vínculo" Command="{Binding PairAction}" CommandParameter="Pair" Click="OnAuthorizeClick" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
                 </StackPanel>
+                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Waiting}">
+                    <TextBlock Text="Esperando autorización en Omarchy" Style="{StaticResource Title}" Margin="0,8,0,8"/>
+                    <TextBlock Text="Aceptá la solicitud en la notebook para completar el vínculo." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                    <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Esperando autorización local"/>
+                </StackPanel>
                 <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Linked}">
                     <Border Style="{StaticResource SuccessCard}"><TextBlock Text="Vínculo seguro establecido" Foreground="{StaticResource Success}" TextWrapping="Wrap"/></Border>
                     <Button Content="Ir al inicio" Command="{Binding PairAction}" CommandParameter="Finish" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>

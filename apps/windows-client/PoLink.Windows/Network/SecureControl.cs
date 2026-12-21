@@ -25,6 +25,34 @@ internal static class SecureControl
         return SendAsync(credential, new { version = 1, type = "pair", client_token = credential.ClientToken, pair_code = normalized }, "paired", cancellationToken);
     }
 
+    public static Task RequestApprovalAsync(LinkCredential credential, PairEnrollment enrollment, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(credential.HostFingerprint, enrollment.HostFingerprint, StringComparison.OrdinalIgnoreCase))
+            throw new AuthenticationException("La inscripción pertenece a otra identidad TLS.");
+        return SendAsync(credential, new { version = 1, type = "pair_request", client_token = credential.ClientToken, enrollment_token = enrollment.EnrollmentToken }, "pair_pending", cancellationToken);
+    }
+
+    public static async Task WaitForApprovalAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(120));
+        while (true)
+        {
+            try
+            {
+                await SendAsync(credential, new { version = 1, type = "pair_poll", client_token = credential.ClientToken }, "paired", timeout.Token);
+                return;
+            }
+            catch (SecureControlException error) when (error.Code == "pair_pending")
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), timeout.Token);
+            }
+        }
+    }
+
+    public static Task CancelApprovalAsync(LinkCredential credential, CancellationToken cancellationToken) =>
+        SendAsync(credential, new { version = 1, type = "pair_cancel", client_token = credential.ClientToken }, "pair_cancelled", cancellationToken);
+
     public static string NormalizePairCode(string code) => NormalizeHex(code, 32, "El código de autorización debe tener 32 dígitos hexadecimales.");
 
     public static Task AuthenticateAsync(LinkCredential credential, CancellationToken cancellationToken) =>
@@ -156,10 +184,11 @@ internal static class SecureControl
                 throw new SecureControlException(code switch
                 {
                     "unauthorized" => "Credencial no autorizada o revocada.",
-                    "pairing_denied" => "Código de autorización inválido o vencido.",
+                    "pairing_denied" => "Solicitud de autorización rechazada, vencida o inscripción inválida.",
+                    "pair_busy" => "Ya hay una solicitud de vinculación pendiente en Omarchy.",
                     "already_linked" => "El host ya tiene un vínculo activo.",
                     _ => "El host rechazó la solicitud de control."
-                }, code == "unauthorized");
+                }, code == "unauthorized", code);
             }
             throw new InvalidDataException("Respuesta de control inesperada.");
         }
@@ -178,9 +207,10 @@ internal static class SecureControl
     }
 }
 
-internal sealed class SecureControlException(string message, bool unauthorized) : IOException(message)
+internal sealed class SecureControlException(string message, bool unauthorized, string? code = null) : IOException(message)
 {
     public bool Unauthorized { get; } = unauthorized;
+    public string? Code { get; } = code;
 }
 
 internal sealed class LanUnavailableException(Exception inner) : IOException("La dirección guardada no está en una LAN conectada.", inner);
