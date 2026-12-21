@@ -1,0 +1,642 @@
+--- a/crates/gliff-windows/src/foreground_watch.rs
++++ b/crates/gliff-windows/src/foreground_watch.rs
+@@ -1,4 +1,5 @@
+-//! The pure decision behind the once-a-second foreground check.
++//! Pure foreground reconciliation. The strict focus path uses [`focus_event`].
++//! The original debounced relation checker remains available for the pinned base.
+ //!
+ //! The keyboard grab follows `WM_SETFOCUS` and `WM_KILLFOCUS`, and Windows does
+ //! not always send the second one: a program that starts in front of the client
+@@ -125,5 +126,22 @@
+     }
+ }
+ 
++/// A lost focus closes the grab immediately. If the keyboard hook closed it
++/// before the window saw a focus message, allow it to reconcile when real
++/// focus returns and the grab state still requests input. A deliberately
++/// released grab stays released.
++pub fn focus_event(
++    actual: bool,
++    recorded: bool,
++    grab_requested: bool,
++    hook_grabbing: bool,
++) -> Option<Focus> {
++    if actual != recorded || (actual && grab_requested && !hook_grabbing) {
++        Some(if actual { Focus::Gained } else { Focus::Lost })
++    } else {
++        None
++    }
++}
++
+ #[cfg(test)]
+ mod tests;
+--- a/crates/gliff-windows/src/foreground_watch/tests.rs
++++ b/crates/gliff-windows/src/foreground_watch/tests.rs
+@@ -287,3 +287,24 @@
+         assert_eq!(s.mode(), HookMode::Grab);
+     }
+ }
++
++use super::focus_event;
++
++#[test]
++fn a_missing_focus_message_releases_on_the_first_poll() {
++    assert_eq!(focus_event(false, true, true, true), Some(Focus::Lost));
++    assert_eq!(focus_event(false, true, true, false), Some(Focus::Lost));
++    assert_eq!(focus_event(false, false, false, false), None);
++}
++
++#[test]
++fn the_hook_can_close_a_grab_before_the_ui_notices() {
++    assert_eq!(focus_event(true, true, true, false), Some(Focus::Gained));
++    assert_eq!(focus_event(true, true, true, true), None);
++    assert_eq!(focus_event(true, false, false, false), Some(Focus::Gained));
++}
++
++#[test]
++fn an_explicit_release_does_not_rearm_while_focus_stays() {
++    assert_eq!(focus_event(true, true, false, false), None);
++}
+--- a/crates/gliff-windows/src/grab.rs
++++ b/crates/gliff-windows/src/grab.rs
+@@ -20,7 +20,6 @@
+ use windows::Win32::System::StationsAndDesktops::DESKTOP_CONTROL_FLAGS;
+ use windows::Win32::System::StationsAndDesktops::DESKTOP_SWITCHDESKTOP;
+ use windows::Win32::System::StationsAndDesktops::OpenInputDesktop;
+-use windows::Win32::System::Threading::GetCurrentProcessId;
+ use windows::Win32::UI::Input::Ime::HIMC;
+ use windows::Win32::UI::Input::Ime::ImmAssociateContext;
+ use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
+@@ -28,21 +27,19 @@
+ use windows::Win32::UI::Input::KeyboardAndMouse::TRACKMOUSEEVENT;
+ use windows::Win32::UI::Input::KeyboardAndMouse::TrackMouseEvent;
+ use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
+-use windows::Win32::UI::WindowsAndMessaging::GA_ROOTOWNER;
+ use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
+ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+-use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+ use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
++use windows::Win32::UI::WindowsAndMessaging::{
++    GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO,
++    GetForegroundWindow, GetGUIThreadInfo,
++};
+ 
+ use crate::altgr::Origin;
+ use crate::altgr::RawKey;
+ use crate::chord_watch::SwitchChords;
+-use crate::foreground_watch::ForegroundWatch;
+-use crate::foreground_watch::Relation;
+-use crate::foreground_watch::classify;
+-use crate::foreground_watch::grabbing_by_focus;
++use crate::foreground_watch::focus_event;
+ use crate::grab_state::Connection;
+ use crate::grab_state::Desktop;
+ use crate::grab_state::Event;
+@@ -86,9 +83,6 @@
+ /// desktop is looked at every second call.
+ pub const TICK_MS: u32 = 125;
+ 
+-/// Ticks between two looks at the foreground window: about one second.
+-const FOREGROUND_TICKS: u32 = 8;
+-
+ /// Ticks to wait after the session unlocks or the secure desktop closes
+ /// before the modifiers are looked at (a lock screen's last key Ups arrive
+ /// late).
+@@ -151,9 +145,6 @@
+     watchdog_refused: bool,
+     tracking: bool,
+     pointer_watch: PointerWatch,
+-    /// The once-a-second check that our window is still in front while the
+-    /// keyboard is grabbed by focus.
+-    foreground_watch: ForegroundWatch,
+     /// What the last pointer poll said, to log only when it changes.
+     last_poll: Option<PollKey>,
+     /// A look at Windows' modifiers after the session or the secure desktop
+@@ -193,7 +184,6 @@
+             watchdog_refused: false,
+             tracking: false,
+             pointer_watch: PointerWatch::default(),
+-            foreground_watch: ForegroundWatch::default(),
+             last_poll: None,
+             sweep: Sweep::default(),
+             on_secure: false,
+@@ -281,11 +271,32 @@
+         self.lock.as_ref().map_or(Want::Off, LockGate::wish)
+     }
+ 
+-    /// A focus message from Windows. It settles anything the foreground
+-    /// check had guessed.
++    /// A focus message from Windows; the poll and hook also check actual focus.
+     pub fn focus(&mut self, focus: Focus) {
+-        self.foreground_watch.focus_message();
+         self.dispatch(Event::Focus(focus));
++    }
++
++    pub fn focus_only(&self) -> bool {
++        self.config.follow == Follow::Focus
++    }
++
++    /// Reconcile delayed or missing focus messages, including modal menus.
++    pub fn sync_focus(&mut self) {
++        if !self.focus_only() {
++            return;
++        }
++        if let Some(focus) = focus_event(
++            owns_focus(self.hwnd),
++            self.state.focused(),
++            self.state.mode() == HookMode::Grab,
++            hook::mode() == HookMode::Grab,
++        ) {
++            self.dispatch(Event::Focus(focus));
++        }
++    }
++
++    pub fn pointer_allowed(&self) -> bool {
++        !self.focus_only() || (self.state.mode() == HookMode::Grab && owns_focus(self.hwnd))
+     }
+ 
+     /// The address bar's edit field has the keyboard (or lost it): while it
+@@ -410,6 +421,10 @@
+         time_ms: u32,
+         extra_info: bool,
+     ) -> Option<()> {
++        self.sync_focus();
++        if self.focus_only() && !owns_focus(self.hwnd) {
++            return None;
++        }
+         let was_passed = crate::hook::was_passed(vk, press, time_ms);
+         if !silent_hook_judge(self.state.mode(), crate::hook::mode(), was_passed) {
+             return None;
+@@ -488,9 +503,7 @@
+         }
+         self.check_pointer();
+         self.ticks = self.ticks.wrapping_add(1);
+-        if self.ticks.is_multiple_of(FOREGROUND_TICKS) {
+-            self.check_foreground();
+-        }
++        self.sync_focus();
+         if self.ticks.is_multiple_of(2) {
+             let desktop = if input_desktop_is_ours() {
+                 Desktop::Normal
+@@ -519,36 +532,9 @@
+         }
+     }
+ 
+-    /// While the keyboard is grabbed by focus, about once a second: is the
+-    /// window in front still ours? Two looks in a row at another program's window
+-    /// are a lost focus, by the usual path (so held keys are released on both
+-    /// machines); our own window in front again is a gained one. Outside a focus
+-    /// grab this does nothing and asks Windows nothing.
+-    fn check_foreground(&mut self) {
+-        let grabbing = grabbing_by_focus(self.config.follow, self.state.mode());
+-        if !self.foreground_watch.active(grabbing) {
+-            return;
+-        }
+-        let seen = classify(read_relation(self.hwnd));
+-        let Some(focus) = self.foreground_watch.look(grabbing, seen) else {
+-            return;
+-        };
+-        crate::logging::line(match focus {
+-            Focus::Lost => {
+-                "foreground check: another program's window has been in front for two looks \
+-                 in a row while the keyboard was grabbed, and Windows sent no focus-lost \
+-                 message; treating the focus as lost"
+-            }
+-            Focus::Gained => {
+-                "foreground check: this window is in front again with no focus message; \
+-                 treating the focus as gained"
+-            }
+-        });
+-        self.dispatch(Event::Focus(focus));
+-    }
+-
+     /// Every exit path of the window: nothing is held afterwards.
+     pub fn shutdown(&mut self) {
++        self.dispatch(Event::Connection(Connection::Disconnected));
+         hook::set_mode(HookMode::Off);
+         self.hook = None;
+         self.restore_ime();
+@@ -715,6 +701,7 @@
+             self.config.switch_chords.clone(),
+             self.config.test_hooks.clone(),
+             self.config.local_chords.clone(),
++            self.focus_only(),
+         ) {
+             Ok(hook) => self.hook = Some(hook),
+             Err(reason) => crate::logging::line(&format!("keyboard hook: {reason}")),
+@@ -796,37 +783,28 @@
+     }
+ }
+ 
+-/// How the window in front relates to `hwnd`, for the foreground check.
+-fn read_relation(hwnd: HWND) -> Relation {
+-    // SAFETY: no arguments.
+-    let front = unsafe { GetForegroundWindow() };
+-    if front.0.is_null() {
+-        return Relation::None;
+-    }
+-    if front == hwnd {
+-        return Relation::Is;
+-    }
+-    // SAFETY: a window handle; the answers are handles, compared only.
+-    let (root, owner) = unsafe {
+-        (
+-            GetAncestor(front, GA_ROOT),
+-            GetAncestor(front, GA_ROOTOWNER),
+-        )
++/// The foreground window and its actual keyboard focus must both be the
++/// renderer. Dialogs, menus, move/size loops and an unavailable input desktop
++/// are local, even if a focus message is delayed.
++pub fn owns_focus(hwnd: HWND) -> bool {
++    if hwnd.0.is_null() {
++        return false;
++    }
++    let mut info = GUITHREADINFO {
++        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
++        ..Default::default()
+     };
+-    if root == hwnd || owner == hwnd {
+-        return Relation::OwnedOrChild;
+-    }
+-    let mut pid = 0u32;
+-    // SAFETY: a live u32 to write the process id into.
+-    let thread = unsafe { GetWindowThreadProcessId(front, Some(&mut pid)) };
+-    if thread == 0 || pid == 0 {
+-        return Relation::Unreadable;
+-    }
+-    // SAFETY: no arguments.
+-    if pid == unsafe { GetCurrentProcessId() } {
+-        Relation::SameProcess
+-    } else {
+-        Relation::Foreign
++    // SAFETY: a live GUITHREADINFO with its size initialized, and HWNDs are compared only.
++    unsafe {
++        GetForegroundWindow() == hwnd
++            && GetGUIThreadInfo(0, &mut info).is_ok()
++            && info.hwndFocus == hwnd
++            && (info.flags.0
++                & (GUI_INMENUMODE.0
++                    | GUI_INMOVESIZE.0
++                    | GUI_POPUPMENUMODE.0
++                    | GUI_SYSTEMMENUMODE.0))
++                == 0
+     }
+ }
+ 
+--- a/crates/gliff-windows/src/grab_state.rs
++++ b/crates/gliff-windows/src/grab_state.rs
+@@ -162,6 +162,10 @@
+         self.mode
+     }
+ 
++    pub fn focused(&self) -> bool {
++        self.focused
++    }
++
+     /// The flags the mode is made of, for the log.
+     pub fn describe(&self) -> String {
+         format!(
+@@ -249,7 +253,7 @@
+         };
+         if grab {
+             HookMode::Grab
+-        } else if self.hovered {
++        } else if self.follow == Follow::Hover && self.hovered {
+             HookMode::SuperLOnly
+         } else {
+             HookMode::Off
+--- a/crates/gliff-windows/src/grab_state/tests.rs
++++ b/crates/gliff-windows/src/grab_state/tests.rs
+@@ -70,21 +70,21 @@
+     }
+ 
+     #[test]
+-    fn hovering_without_focus_takes_only_super_l() {
++    fn hovering_without_focus_never_grabs_keys() {
+         let mut s = state();
+         let o = run(&mut s, &[ENTER]);
+         assert_eq!(
+             (o.mode, o.lock),
+-            (HookMode::SuperLOnly, Want::Off),
+-            "a pointer alone never turns Windows locking off"
++            (HookMode::Off, Want::Off),
++            "a pointer alone never grabs keyboard input"
+         );
+         let o = run(&mut s, &[LEAVE]);
+         assert_eq!((o.mode, o.lock), (HookMode::Off, Want::Off));
+-        assert_eq!(o.release, Release::Nothing, "SuperLOnly held no keys");
+-    }
+-
+-    #[test]
+-    fn focus_while_hovering_goes_from_super_l_only_to_grab() {
++        assert_eq!(o.release, Release::Nothing, "no keys were held");
++    }
++
++    #[test]
++    fn focus_while_hovering_grabs() {
+         let mut s = state();
+         run(&mut s, &[ENTER]);
+         let o = run(&mut s, &[GAIN]);
+@@ -112,11 +112,11 @@
+     }
+ 
+     #[test]
+-    fn released_but_hovering_gives_win_l_back_to_windows() {
++    fn released_but_hovering_keeps_all_keys_local() {
+         let mut s = state();
+         run(&mut s, &[GAIN, ENTER]);
+         let o = run(&mut s, &[Event::ReleaseChord]);
+-        assert_eq!((o.mode, o.lock), (HookMode::SuperLOnly, Want::Off));
++        assert_eq!((o.mode, o.lock), (HookMode::Off, Want::Off));
+         let o = run(&mut s, &[LEAVE]);
+         assert_eq!(
+             (o.mode, o.lock),
+--- a/crates/gliff-windows/src/hook.rs
++++ b/crates/gliff-windows/src/hook.rs
+@@ -434,6 +434,7 @@
+     tracker: SuperLTracker,
+     chords: LocalChords,
+     last_mode: HookMode,
++    focus_only: bool,
+ }
+ 
+ thread_local! {
+@@ -464,6 +465,7 @@
+         switch_chords: SwitchChords,
+         test_hooks: TestHooks,
+         local_chords: Vec<LocalChord>,
++        focus_only: bool,
+     ) -> Result<Self, String> {
+         reset_timing();
+         let mode = {
+@@ -499,6 +501,7 @@
+                     tracker: SuperLTracker::default(),
+                     chords: LocalChords::new(local_chords),
+                     last_mode: HookMode::Off,
++                    focus_only,
+                 };
+                 run(ctx, &ready_tx);
+                 drop(ended_tx);
+@@ -690,6 +693,19 @@
+             ));
+             return false;
+         }
++        if self.focus_only && gate.mode() != HookMode::Off {
++            let hwnd = HWND(SWITCH_WINDOW.load(Ordering::Acquire) as *mut core::ffi::c_void);
++            if !crate::grab::owns_focus(hwnd) {
++                gate.request(HookMode::Off);
++                let _ = self.cmds.send(UiCmd::ReleaseInput);
++                crate::sync::lock(&LEDGER).take_remote_held();
++                crate::sync::lock(&LEDGER).forget_windows();
++                self.tracker.reset();
++                self.chords.reset();
++                self.last_mode = HookMode::Off;
++                return false;
++            }
++        }
+         let now = gate.mode();
+         if now != self.last_mode {
+             self.tracker.reset();
+--- a/crates/gliff-windows/src/layout.rs
++++ b/crates/gliff-windows/src/layout.rs
+@@ -114,6 +114,30 @@
+         f64::from(point.0) / device,
+         f64::from(point.1) / device,
+     ))
++}
++
++/// Whether a physical client point belongs to the pixels actually drawn.
++/// Used to keep clicks in the picture instead of clamping letterbox margins.
++pub fn client_in_picture(
++    view: (u32, u32),
++    client: (u32, u32),
++    dpi: u32,
++    point: (i32, i32),
++) -> bool {
++    let device = f64::from(dpi.max(1)) / 96.0;
++    let Some(layout) = layout(
++        view,
++        device,
++        f64::from(client.0) / device,
++        f64::from(client.1) / device,
++    ) else {
++        return false;
++    };
++    let rect = layout.viewport(device);
++    point.0 >= rect.x
++        && point.1 >= rect.y
++        && point.0 - rect.x < rect.width as i32
++        && point.1 - rect.y < rect.height as i32
+ }
+ 
+ /// The inverse of [`client_to_remote`]: the client-area point (device
+--- a/crates/gliff-windows/src/layout/tests.rs
++++ b/crates/gliff-windows/src/layout/tests.rs
+@@ -352,3 +352,30 @@
+         }
+     }
+ }
++
++#[test]
++fn input_hit_test_uses_the_presented_viewport_in_device_pixels() {
++    use super::client_in_picture;
++    for dpi in [96, 120, 144, 192] {
++        assert!(!client_in_picture(
++            (1600, 900),
++            (2000, 900),
++            dpi,
++            (199, 450)
++        ));
++        assert!(client_in_picture((1600, 900), (2000, 900), dpi, (200, 0)));
++        assert!(client_in_picture(
++            (1600, 900),
++            (2000, 900),
++            dpi,
++            (1799, 899)
++        ));
++        assert!(!client_in_picture(
++            (1600, 900),
++            (2000, 900),
++            dpi,
++            (1800, 450)
++        ));
++    }
++    assert!(!client_in_picture((0, 0), (2000, 900), 96, (200, 100)));
++}
+--- a/crates/gliff-windows/src/window_input.rs
++++ b/crates/gliff-windows/src/window_input.rs
+@@ -9,7 +9,10 @@
+ use windows::Win32::Foundation::HWND;
+ use windows::Win32::Foundation::LPARAM;
+ use windows::Win32::Foundation::LRESULT;
++use windows::Win32::Foundation::POINT;
+ use windows::Win32::Foundation::WPARAM;
++use windows::Win32::Graphics::Gdi::ScreenToClient;
++use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
+ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutNameW;
+ use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+@@ -54,7 +57,7 @@
+ use crate::grab_state::HookMode;
+ use crate::grab_state::Session;
+ use crate::keymap::Press;
+-use crate::layout::client_to_remote;
++use crate::layout::{client_in_picture, client_to_remote};
+ use crate::lockreg;
+ use crate::pointer::PointerEvent;
+ use crate::pointer::SideButtons;
+@@ -159,6 +162,7 @@
+ 
+     /// Every exit path of the window.
+     pub fn shutdown(&mut self) {
++        self.release_buttons();
+         self.grab.shutdown();
+         lockreg::restore_now();
+     }
+@@ -167,6 +171,9 @@
+     /// timer.
+     pub fn on_timer(&mut self) {
+         self.grab.tick();
++        if !self.grab.pointer_allowed() {
++            self.release_buttons();
++        }
+     }
+ 
+     /// One window message. `None`: not input, or not ours to handle.
+@@ -196,6 +203,7 @@
+             }
+             WM_MOUSEMOVE => {
+                 self.grab.pointer_moved();
++                self.grab.sync_focus();
+                 self.motion(view, lparam);
+                 Some(LRESULT(0))
+             }
+@@ -213,11 +221,11 @@
+                 ))))
+             }
+             WM_MOUSEWHEEL => {
+-                self.wheel(Axis::Vertical, wparam);
++                self.wheel(view, Axis::Vertical, wparam, lparam);
+                 Some(LRESULT(0))
+             }
+             WM_MOUSEHWHEEL => {
+-                self.wheel(Axis::Horizontal, wparam);
++                self.wheel(view, Axis::Horizontal, wparam, lparam);
+                 Some(LRESULT(0))
+             }
+             WM_CAPTURECHANGED => {
+@@ -307,7 +315,22 @@
+         }
+     }
+ 
++    fn in_picture(&self, view: &View, point: (i32, i32)) -> bool {
++        view.geometry.is_some_and(|g| {
++            client_in_picture(g.view, view.client, view.dpi, (point.0, point.1 - view.top))
++        })
++    }
++
+     fn motion(&self, view: &View, lparam: LPARAM) {
++        if !self.grab.pointer_allowed() {
++            return;
++        }
++        if self.grab.focus_only()
++            && self.held.is_empty()
++            && !self.in_picture(view, client_point(lparam))
++        {
++            return;
++        }
+         let Some(geometry) = &view.geometry else {
+             return;
+         };
+@@ -323,9 +346,16 @@
+         let Some((code, press)) = button(msg, xbutton, self.side) else {
+             return;
+         };
++        self.grab.sync_focus();
+         match press {
+             Press::Down => {
++                if self.grab.focus_only() && !self.in_picture(view, client_point(lparam)) {
++                    return;
++                }
+                 self.grab.click();
++                if !self.grab.pointer_allowed() {
++                    return;
++                }
+                 if self.held.is_empty() {
+                     // SAFETY: our window; the capture keeps the Up coming
+                     // here when the pointer leaves the window.
+@@ -336,12 +366,19 @@
+                 }
+             }
+             Press::Up => {
++                if !self.held.contains(&code) {
++                    return;
++                }
++                self.motion(view, lparam);
+                 self.held.retain(|held| *held != code);
++                self.send(UiCmd::Pointer(PointerEvent::Button {
++                    button: code,
++                    press,
++                }));
+                 if self.held.is_empty() {
+-                    // SAFETY: releases this thread's capture; fails
+-                    // harmlessly when there is none.
+-                    let _ = unsafe { ReleaseCapture() };
+-                }
++                    self.release_capture();
++                }
++                return;
+             }
+         }
+         self.motion(view, lparam);
+@@ -351,7 +388,21 @@
+         }));
+     }
+ 
+-    fn wheel(&self, axis: Axis, wparam: WPARAM) {
++    fn wheel(&mut self, view: &View, axis: Axis, wparam: WPARAM, lparam: LPARAM) {
++        self.grab.sync_focus();
++        if !self.grab.pointer_allowed() {
++            return;
++        }
++        if self.grab.focus_only() {
++            let (x, y) = client_point(lparam);
++            let mut point = POINT { x, y };
++            // SAFETY: this window handle and a live point from the wheel message.
++            if !unsafe { ScreenToClient(self.hwnd, &mut point) }.as_bool()
++                || !self.in_picture(view, (point.x, point.y))
++            {
++                return;
++            }
++        }
+         let delta = (wparam.0 >> 16) as u16 as i16;
+         self.send(UiCmd::Wheel { axis, delta });
+     }
+@@ -385,13 +436,25 @@
+     }
+ 
+     /// An Up for every button held (focus or capture lost).
++    fn release_capture(&self) {
++        // SAFETY: release only capture owned by this renderer, not another window.
++        if unsafe { GetCapture() } == self.hwnd {
++            // SAFETY: the current capture belongs to this window.
++            let _ = unsafe { ReleaseCapture() };
++        }
++    }
++
+     fn release_buttons(&mut self) {
++        if self.held.is_empty() {
++            return;
++        }
+         for code in std::mem::take(&mut self.held) {
+             self.send(UiCmd::Pointer(PointerEvent::Button {
+                 button: code,
+                 press: Press::Up,
+             }));
+         }
++        self.release_capture();
+     }
+ }
+ 

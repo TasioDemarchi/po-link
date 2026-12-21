@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic moving video and coordinate target for T11."""
+import argparse
 import json
 import time
 import gi
@@ -13,7 +14,7 @@ def log(kind, **fields):
     print(json.dumps({"kind": kind, "monotonic_ns": time.monotonic_ns(), **fields}), flush=True)
 
 
-def activate(app):
+def activate(app, focus_test=False):
     window = Gtk.ApplicationWindow(application=app, title="po-link T11 resize target", decorated=False)
     area = Gtk.DrawingArea(focusable=True)
     marker = False
@@ -54,6 +55,9 @@ def activate(app):
         toggle()
         return True
 
+    def key_released(_controller, keyval, _code, _state):
+        log("key-release", key=Gdk.keyval_name(keyval))
+
     def scroll(_controller, dx, dy):
         log("scroll", dx=dx, dy=dy)
         return True
@@ -67,6 +71,11 @@ def activate(app):
     keys = Gtk.EventControllerKey()
     keys.connect("key-pressed", key_pressed)
     window.add_controller(keys)
+    if focus_test:
+        keys.connect("key-released", key_released)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", lambda _controller, x, y: log("motion", x=x, y=y))
+        area.add_controller(motion)
     wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES | Gtk.EventControllerScrollFlags.DISCRETE)
     wheel.connect("scroll", scroll)
     area.add_controller(wheel)
@@ -78,6 +87,9 @@ def activate(app):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--focus-test", action="store_true", help="Log key releases and pointer motion for T12")
+    options = parser.parse_args()
     application = Gtk.Application(application_id="dev.polink.t11resize")
-    application.connect("activate", activate)
+    application.connect("activate", lambda app: activate(app, options.focus_test))
     raise SystemExit(application.run([]))
