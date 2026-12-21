@@ -1,0 +1,364 @@
+--- a/crates/gliff-server/src/main.rs
++++ b/crates/gliff-server/src/main.rs
+@@ -56,6 +56,12 @@
+     /// Single 4:2:0 stream instead of 4:4:4 (lower bandwidth).
+     #[arg(long)]
+     low_bandwidth: bool,
++    /// Session frame-rate ceiling (30 or 60).
++    #[arg(long, default_value = "60", value_parser = ["30", "60"])]
++    max_fps: String,
++    /// Require native VA-API Dual420 video without input or clipboard.
++    #[arg(long, requires = "stdio")]
++    video_only: bool,
+     /// Maximum bitrate in bits per second (default: derived from size). The
+     /// server adapts below it when the link shows queueing.
+     #[arg(long)]
+@@ -106,6 +112,8 @@
+         render_node,
+         low_bandwidth: cli.low_bandwidth,
+         bitrate: cli.bitrate,
++        max_fps: cli.max_fps.parse()?,
++        video_only: cli.video_only,
+         video: gliff_sw::VideoMode::resolve(cli.video.as_deref()),
+         full_chroma: cli.full_chroma,
+         capture: hypr_capture::CaptureMode::resolve(cli.capture.as_deref()),
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -40,6 +40,8 @@
+     pub render_node: PathBuf,
+     pub low_bandwidth: bool,
+     pub bitrate: Option<u32>,
++    pub max_fps: u32,
++    pub video_only: bool,
+     pub video: VideoMode,
+     /// Dual-stream 4:4:4 on the CPU tier too (it defaults to Single420).
+     pub full_chroma: bool,
+@@ -113,6 +115,9 @@
+         anyhow::bail!("client advertises no chroma mode this server speaks");
+     }
+ 
++    if cfg.video_only && !caps.chroma.contains(&ChromaMode::Dual420) {
++        anyhow::bail!("Dual420 is required");
++    }
+     let instance = report_setup(
+         &mut writer,
+         shutdown.as_mut(),
+@@ -128,6 +133,9 @@
+     tracing::info!(output = %output.name, output.width, output.height, headless = output.is_headless(), "session output ready");
+ 
+     let video = VideoTier::open(cfg.video, cfg.capture, &cfg.render_node);
++    if cfg.video_only && !matches!(&video, VideoTier::Gpu(gpu) if gpu.can_va_encode()) {
++        anyhow::bail!("VA-API encoding is required");
++    }
+     let codec = Codec::H264;
+     writer
+         .write_msg(&ServerMsg::HelloAck {
+@@ -146,12 +154,12 @@
+         })
+         .await?;
+     let ladder = Ladder::new(START_LEVEL);
+-    let start_fps = ladder.level().fps_cap.min(MAX_FPS);
++    let start_fps = ladder.level().fps_cap.min(cfg.max_fps);
+     let fps_cmd = start_fps;
+     let on_gpu = matches!(video, VideoTier::Gpu(_));
+     let started = match VideoStart::open(video, &cfg, &caps, &output, fps_cmd) {
+         Ok(start) => Ok(start),
+-        Err(e) if on_gpu => {
++        Err(e) if on_gpu && !cfg.video_only => {
+             tracing::warn!(error = %format!("{e:#}"), "cannot start the GPU video pipeline; falling back to the CPU pipeline");
+             VideoStart::open(VideoTier::Cpu, &cfg, &caps, &output, fps_cmd)
+         }
+@@ -200,36 +208,46 @@
+     )
+     .await?;
+ 
+-    let input = report_setup(
+-        &mut writer,
+-        shutdown.as_mut(),
+-        start_input(&cfg.target, &output.name, &keymap),
+-    )
+-    .await?;
+-    input.send(output.logical_extent()).ok();
+-    if output.is_headless() {
+-        // Focus follows the pointer, so put it on the new screen right away:
+-        // otherwise the first launched window lands on the remote's own screen.
+-        let InputCmd::SetExtent { width, height } = output.logical_extent() else {
+-            unreachable!()
+-        };
+-        input
+-            .send(InputCmd::Motion {
+-                x: width as f64 / 2.0,
+-                y: height as f64 / 2.0,
+-            })
+-            .ok();
+-    }
++    let input = if cfg.video_only {
++        None
++    } else {
++        let input = report_setup(
++            &mut writer,
++            shutdown.as_mut(),
++            start_input(&cfg.target, &output.name, &keymap),
++        )
++        .await?;
++        input.send(output.logical_extent()).ok();
++        if output.is_headless() {
++            // Focus follows the pointer, so put it on the new screen right away:
++            // otherwise the first launched window lands on the remote's own screen.
++            let InputCmd::SetExtent { width, height } = output.logical_extent() else {
++                unreachable!()
++            };
++            input
++                .send(InputCmd::Motion {
++                    x: width as f64 / 2.0,
++                    y: height as f64 / 2.0,
++                })
++                .ok();
++        }
++
++        Some(input)
++    };
+ 
+     let (clip_ev_tx, mut clip_ev_rx) = mpsc::unbounded_channel::<ClipboardEvent>();
+-    let compositor_clipboard = Clipboard::start(
+-        cfg.target.clone(),
+-        Box::new(move |ev| {
+-            let _ = clip_ev_tx.send(ev);
+-        }),
+-    )
+-    .map_err(|e| tracing::warn!(error = %e, "clipboard bridge unavailable"))
+-    .ok();
++    let compositor_clipboard = if cfg.video_only {
++        None
++    } else {
++        Clipboard::start(
++            cfg.target.clone(),
++            Box::new(move |ev| {
++                let _ = clip_ev_tx.send(ev);
++            }),
++        )
++        .map_err(|e| tracing::warn!(error = %e, "clipboard bridge unavailable"))
++        .ok()
++    };
+     let (clip_out_tx, mut clip_out_rx) = outbound_channel();
+     let (report_tx, cancel_rx) = notify::start();
+     let jobs = Jobs::new(move |id, progress| {
+@@ -248,7 +266,7 @@
+     capturer.request_frame().ok();
+     let first_frame_deadline =
+         tokio::time::Instant::from_std(Instant::now() + FIRST_FRAME_DEADLINE);
+-    let mut clip_open = true;
++    let mut clip_open = !cfg.video_only;
+     let mut session = Session {
+         writer,
+         video,
+@@ -256,7 +274,7 @@
+         output: ServedOutput {
+             output,
+             capturer: Some(capturer),
+-            input: Some(input),
++            input,
+         },
+         stream,
+         encoder_max,
+@@ -276,6 +294,8 @@
+         frame_id: 0,
+         want_keyframe: true,
+         fps_cmd,
++        max_fps: cfg.max_fps,
++        video_only: cfg.video_only,
+         encode_us: 0.0,
+         next_send_at: Instant::now(),
+         last_frame: None,
+@@ -293,6 +313,7 @@
+         let flow = tokio::select! {
+             msg = msg_rx.recv() => match msg {
+                 Some(Inbound::Msg(msg)) => session.on_client_msg(msg).await?,
++                Some(Inbound::Clipboard(_, _)) if cfg.video_only => ControlFlow::Continue(()),
+                 Some(Inbound::Clipboard(msg, payload)) => {
+                     // A host copy already queued counts before a client offer that crossed it.
+                     while let Ok(ev) = clip_ev_rx.try_recv() {
+@@ -487,6 +508,8 @@
+ }
+ 
+ struct Session {
++    max_fps: u32,
++    video_only: bool,
+     writer: Writer,
+     video: VideoTier,
+     instance: hypr_ipc::Instance,
+@@ -551,8 +574,14 @@
+     cursor_shape_id: u32,
+ }
+ 
+-/// The session-wide fps ceiling; ladder levels cap below it.
+-const MAX_FPS: u32 = 60;
++/// Preserve the scheduled phase through small delays, restarting after a stall.
++fn phase_deadline(previous: Instant, started: Instant, interval: Duration) -> Instant {
++    if started.saturating_duration_since(previous) >= interval / 2 {
++        started + interval
++    } else {
++        previous + interval
++    }
++}
+ /// Still-picture refinement: at most this many re-encodes of an unchanged
+ /// frame, at least this far apart.
+ const MAX_REFINES: u8 = 8;
+@@ -605,7 +634,7 @@
+                     pixels,
+                     dual,
+                     can_drop_aux,
+-                    MAX_FPS,
++                    self.max_fps,
+                 ) {
+                     tracing::info!(
+                         level,
+@@ -1014,14 +1043,14 @@
+ 
+     /// The ladder level's frame-rate ceiling, bounded by the session's.
+     fn fps_cap(&self) -> u32 {
+-        self.ladder.level().fps_cap.min(MAX_FPS)
++        self.ladder.level().fps_cap.min(self.max_fps)
+     }
+ 
+     /// A rung may only drop the auxiliary stream when the client can
+     /// decode Single420; a Dual420-only client keeps both streams on every
+     /// rung.
+     fn can_drop_aux(&self) -> bool {
+-        self.caps.chroma.contains(&ChromaMode::Single420)
++        !self.video_only && self.caps.chroma.contains(&ChromaMode::Single420)
+     }
+ 
+     /// The chroma the current ladder level allows, within what the client
+@@ -1038,9 +1067,9 @@
+     /// can sustain.
+     fn update_fps_cmd(&mut self) {
+         let sustainable = if self.encode_us > 0.0 {
+-            (1e6 / (self.encode_us * 1.1)).clamp(5.0, MAX_FPS as f64) as u32
++            (1e6 / (self.encode_us * 1.1)).clamp(5.0, self.max_fps as f64) as u32
+         } else {
+-            MAX_FPS
++            self.max_fps
+         };
+         self.fps_cmd = self.fps_cap().min(sustainable).max(1);
+     }
+@@ -1071,9 +1100,10 @@
+         self.update_fps_cmd();
+         let level = self.ladder.level();
+         let chroma = self.active_chroma();
++        let scale = if self.video_only { 1.0 } else { level.scale };
+         let want = EncoderSettings::fit_extent(
+-            ((self.base_stream.0 as f32 * level.scale) as u32).max(2) & !1,
+-            ((self.base_stream.1 as f32 * level.scale) as u32).max(2) & !1,
++            ((self.base_stream.0 as f32 * scale) as u32).max(2) & !1,
++            ((self.base_stream.1 as f32 * scale) as u32).max(2) & !1,
+             self.encoder_max,
+         );
+         if want == self.stream && chroma == self.chroma {
+@@ -1082,7 +1112,7 @@
+         }
+         let streams = if chroma == ChromaMode::Dual420 { 2 } else { 1 };
+         self.ctl
+-            .reconfigure(want.0 as u64 * want.1 as u64, streams, MAX_FPS);
++            .reconfigure(want.0 as u64 * want.1 as u64, streams, self.max_fps);
+         let settings = encoder_settings(
+             want.0,
+             want.1,
+@@ -1157,6 +1187,7 @@
+     /// first CPU frame. Used both for a failed first GPU encode and when a
+     /// later capture-ring allocation falls back to shared memory.
+     fn fall_back_to_cpu(&mut self) -> Result<()> {
++        anyhow::ensure!(!self.video_only, "VA-API video failed");
+         self.video = VideoTier::Cpu;
+         self.encoder_max = stream_limit(gliff_sw::Encoder::MAX_SIZE, &self.caps)?;
+         self.base_stream =
+@@ -1175,7 +1206,7 @@
+         self.ctl.reconfigure(
+             self.stream.0 as u64 * self.stream.1 as u64,
+             streams,
+-            MAX_FPS,
++            self.max_fps,
+         );
+         self.settings = encoder_settings(
+             self.stream.0,
+@@ -1276,7 +1307,7 @@
+         // after an idle gap or a stall the cadence restarts one interval
+         // after this encode, so resuming never sends a burst.
+         let interval = self.frame_interval();
+-        self.next_send_at = (self.next_send_at + interval).max(t0 + interval);
++        self.next_send_at = phase_deadline(self.next_send_at, t0, interval);
+         self.blocked_noted = false;
+         self.frame_id += 1;
+         Ok(Some(total))
+@@ -1371,8 +1402,8 @@
+         // doubles the encode work, which the CPU pays for where the GPU
+         // does not. A preference only applies when the client advertises
+         // the mode.
+-        let prefer_single =
+-            cfg.low_bandwidth || (matches!(video, VideoTier::Cpu) && !cfg.full_chroma);
++        let prefer_single = !cfg.video_only
++            && (cfg.low_bandwidth || (matches!(video, VideoTier::Cpu) && !cfg.full_chroma));
+         let chroma = if !caps.chroma.contains(&ChromaMode::Dual420)
+             || (prefer_single && caps.chroma.contains(&ChromaMode::Single420))
+         {
+@@ -1393,7 +1424,7 @@
+         let ctl = RateController::new(
+             stream.0 as u64 * stream.1 as u64,
+             streams,
+-            MAX_FPS,
++            cfg.max_fps,
+             cfg.bitrate,
+         );
+         let settings = encoder_settings(
+@@ -2044,6 +2075,20 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn phase_pacing_keeps_phase_and_restarts_after_stall() {
++        let start = Instant::now();
++        let interval = Duration::from_millis(16);
++        assert_eq!(
++            phase_deadline(start, start + Duration::from_millis(1), interval),
++            start + interval
++        );
++        assert_eq!(
++            phase_deadline(start, start + Duration::from_millis(50), interval),
++            start + Duration::from_millis(66)
++        );
++    }
+ 
+     #[tokio::test]
+     async fn a_setup_failure_after_a_signal_reports_the_host_ending() {
+@@ -2365,6 +2410,8 @@
+             render_node: PathBuf::from("/dev/dri/renderD128"),
+             low_bandwidth: false,
+             bitrate: None,
++            max_fps: 60,
++            video_only: false,
+             video: VideoMode::Cpu,
+             full_chroma: false,
+             capture: CaptureMode::Auto,
+--- a/crates/gliff-server/src/rate.rs
++++ b/crates/gliff-server/src/rate.rs
+@@ -284,7 +284,7 @@
+     /// session: without it a short round trip shrinks the cap below one
+     /// frame and nothing can ever be sent again.
+     pub fn cap_bytes(&self, now: Instant, slow_start: bool) -> u64 {
+-        let floor = (2 * self.largest_frame.max(self.avg_frame_bytes as usize)).max(96 * 1024);
++        let floor = (4 * self.largest_frame.max(self.avg_frame_bytes as usize)).max(96 * 1024);
+         let (Some(rate), Some(base)) = (self.rate_max_bps(now), self.base_rtt_ms(now)) else {
+             return floor as u64;
+         };
+@@ -944,8 +944,8 @@
+         }
+         let cap = link.cap_bytes(now, false);
+         assert!(
+-            cap >= 2 * 20_000,
+-            "cap {cap} smaller than two frames at rtt ~1 ms"
++            cap >= 4 * 20_000,
++            "cap {cap} smaller than four frames at rtt ~1 ms"
+         );
+     }
+ 

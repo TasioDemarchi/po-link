@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -26,6 +27,10 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private bool linked = true;
     private CancellationTokenSource? networkOperation;
     private LinkCredential? credential;
+    private Process? videoProcess;
+    public bool CanOpenVideo => IsLive && linked && credential is not null && videoProcess is null && CanProbe;
+    public bool VideoOpen => videoProcess is not null;
+    public string VideoStatus { get; private set; } = "";
     private string? confirmedAddress;
     public string PairFingerprint { get; set; } = "";
     public string PairCode { get; set; } = "";
@@ -104,6 +109,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public ICommand Revoke { get; }
     public ICommand RetrySession { get; }
     public ICommand Disconnect { get; }
+    public ICommand OpenVideo { get; }
+    public ICommand CloseVideo { get; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? ScreenChanged;
@@ -129,6 +136,41 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         });
         RetrySession = new PreviewCommand(_ => { Session = SessionState.Reconnecting; Notify(); Schedule(() => { Session = SessionState.Active; Notify(); }, 1800); });
         Disconnect = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
+        OpenVideo = new PreviewCommand(parameter => StartVideo(parameter?.ToString() == "30" ? 30 : 60));
+        CloseVideo = new PreviewCommand(_ => StopVideo());
+    }
+
+    private void StartVideo(int fps)
+    {
+        if (!CanOpenVideo || credential is null) return;
+        try
+        {
+            var process = VideoLauncher.Start(credential, fps);
+            videoProcess = process;
+            VideoStatus = $"Ventana de video · {fps} FPS objetivo";
+            process.Exited += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                if (videoProcess != process) return;
+                videoProcess = null;
+                VideoStatus = process.ExitCode == 0 ? "Video cerrado." : "El motor de video terminó con un error.";
+                process.Dispose();
+                Notify();
+            });
+            process.EnableRaisingEvents = true;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or Win32Exception or UnauthorizedAccessException)
+        {
+            VideoStatus = "No se pudo abrir el motor de video.";
+        }
+        Notify();
+    }
+
+    public void StopVideo()
+    {
+        if (videoProcess is not { } process) return;
+        try { if (!process.HasExited && !process.CloseMainWindow()) process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { }
+        catch (Win32Exception) { VideoStatus = "No se pudo cerrar el motor de video."; }
     }
 
     public void EnableLive()
@@ -435,6 +477,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void ForgetLink()
     {
+        StopVideo();
         LinkCredentialStore.Delete();
         credential = null;
         manualAddress = "";

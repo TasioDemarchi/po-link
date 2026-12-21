@@ -76,6 +76,14 @@ internal static class SecureControl
 
     private static async Task SendAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
     {
+        using var channel = await OpenChannelAsync(credential, request, expectedType, cancellationToken);
+    }
+
+    public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken) =>
+        OpenChannelAsync(credential, new { version = 1, type = "video_open", client_token = credential.ClientToken, max_fps = maxFps }, "video_opened", cancellationToken);
+
+    private static async Task<SslStream> OpenChannelAsync<T>(LinkCredential credential, T request, string expectedType, CancellationToken cancellationToken)
+    {
         System.Net.IPAddress address;
         try { address = LanDiscovery.ParseLanAddress(credential.Address); }
         catch (InvalidDataException error) { throw new LanUnavailableException(error); }
@@ -83,43 +91,48 @@ internal static class SecureControl
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
 
-        using var client = new TcpClient(AddressFamily.InterNetwork);
-        await client.ConnectAsync(address, Port, timeout.Token);
-        using var tls = new SslStream(client.GetStream(), false, (_, certificate, _, errors) =>
+        var client = new TcpClient(AddressFamily.InterNetwork);
+        try
         {
-            if (certificate is not X509Certificate2 peer ||
-                (errors & (SslPolicyErrors.RemoteCertificateNotAvailable | SslPolicyErrors.RemoteCertificateNameMismatch)) != 0 ||
-                DateTime.UtcNow < peer.NotBefore.ToUniversalTime() || DateTime.UtcNow > peer.NotAfter.ToUniversalTime())
-                return false;
-            return CryptographicOperations.FixedTimeEquals(peer.GetCertHash(HashAlgorithmName.SHA256), expectedPin);
-        });
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-        {
-            TargetHost = "po-link-host",
-            EnabledSslProtocols = SslProtocols.Tls13,
-            CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-        }, timeout.Token);
-        if (!tls.IsAuthenticated || !tls.IsEncrypted || tls.SslProtocol != SslProtocols.Tls13)
-            throw new AuthenticationException("No se estableció un canal TLS 1.3 autenticado.");
-
-        var payload = JsonSerializer.SerializeToUtf8Bytes(request);
-        try { await tls.WriteAsync(payload, timeout.Token); }
-        finally { CryptographicOperations.ZeroMemory(payload); }
-        await tls.WriteAsync(new byte[] { (byte)'\n' }, timeout.Token);
-        await tls.FlushAsync(timeout.Token);
-
-        using var response = new MemoryStream();
-        var buffer = new byte[1];
-        while (response.Length <= 4096 && await tls.ReadAsync(buffer, timeout.Token) != 0)
-        {
-            if (buffer[0] == (byte)'\n')
+            await client.ConnectAsync(address, Port, timeout.Token);
+            client.NoDelay = true;
+            var tls = new SslStream(client.GetStream(), false, (_, certificate, _, errors) =>
             {
-                ValidateResponse(response.ToArray(), expectedType);
-                return;
+                if (certificate is not X509Certificate2 peer ||
+                    (errors & (SslPolicyErrors.RemoteCertificateNotAvailable | SslPolicyErrors.RemoteCertificateNameMismatch)) != 0 ||
+                    DateTime.UtcNow < peer.NotBefore.ToUniversalTime() || DateTime.UtcNow > peer.NotAfter.ToUniversalTime())
+                    return false;
+                return CryptographicOperations.FixedTimeEquals(peer.GetCertHash(HashAlgorithmName.SHA256), expectedPin);
+            });
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = "po-link-host",
+                EnabledSslProtocols = SslProtocols.Tls13,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+            }, timeout.Token);
+            if (!tls.IsAuthenticated || !tls.IsEncrypted || tls.SslProtocol != SslProtocols.Tls13)
+                throw new AuthenticationException("No se estableció un canal TLS 1.3 autenticado.");
+
+            var payload = JsonSerializer.SerializeToUtf8Bytes(request);
+            try { await tls.WriteAsync(payload, timeout.Token); }
+            finally { CryptographicOperations.ZeroMemory(payload); }
+            await tls.WriteAsync(new byte[] { (byte)'\n' }, timeout.Token);
+            await tls.FlushAsync(timeout.Token);
+
+            using var response = new MemoryStream();
+            var buffer = new byte[1];
+            while (response.Length <= 4096 && await tls.ReadAsync(buffer, timeout.Token) != 0)
+            {
+                if (buffer[0] == (byte)'\n')
+                {
+                    ValidateResponse(response.ToArray(), expectedType);
+                    return tls;
+                }
+                response.WriteByte(buffer[0]);
             }
-            response.WriteByte(buffer[0]);
+            throw new InvalidDataException("Respuesta de control incompleta o demasiado extensa.");
         }
-        throw new InvalidDataException("Respuesta de control incompleta o demasiado extensa.");
+        catch { client.Dispose(); throw; }
     }
 
     private static void ValidateResponse(byte[] response, string expectedType)

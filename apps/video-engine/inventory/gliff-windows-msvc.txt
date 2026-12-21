@@ -1,0 +1,108 @@
+adler2 v2.0.1 | 0BSD OR MIT OR Apache-2.0
+anstream v1.0.0 | MIT OR Apache-2.0
+anstyle v1.0.14 | MIT OR Apache-2.0
+anstyle-parse v1.0.0 | MIT OR Apache-2.0
+anstyle-query v1.1.5 | MIT OR Apache-2.0
+anstyle-wincon v3.0.11 | MIT OR Apache-2.0
+bitflags v2.13.2 | MIT OR Apache-2.0
+block-buffer v0.10.4 | MIT OR Apache-2.0
+bytemuck v1.25.2 | Zlib OR Apache-2.0 OR MIT
+bytes v1.12.2 | MIT
+cc v1.9.0 | MIT OR Apache-2.0
+cfg-if v1.0.5 | MIT OR Apache-2.0
+clap v4.6.9 | MIT OR Apache-2.0
+clap_builder v4.6.7 | MIT OR Apache-2.0
+clap_derive v4.6.9 (proc-macro) | MIT OR Apache-2.0
+clap_lex v1.1.1 | MIT OR Apache-2.0
+colorchoice v1.0.5 | MIT OR Apache-2.0
+cpufeatures v0.2.17 | MIT OR Apache-2.0
+crc32fast v1.5.3 | MIT OR Apache-2.0
+crossbeam-deque v0.8.8 | MIT OR Apache-2.0
+crossbeam-epoch v0.9.21 | MIT OR Apache-2.0
+crossbeam-utils v0.8.23 | MIT OR Apache-2.0
+crypto-common v0.1.7 | MIT OR Apache-2.0
+digest v0.10.7 | MIT OR Apache-2.0
+either v1.19.0 | MIT OR Apache-2.0
+embed-resource v3.0.12 | MIT
+equivalent v1.0.3 | Apache-2.0 OR MIT
+fdeflate v0.3.7 | MIT OR Apache-2.0
+find-msvc-tools v0.1.15 | MIT OR Apache-2.0
+flate2 v1.1.10 | MIT OR Apache-2.0
+foldhash v0.2.0 | Zlib
+generic-array v0.14.7 | MIT
+gliff-proto v0.5.0 (https://github.com/omacom/gliff?rev=64fd0fec49f22a6effcedcc799ad7420045c8506#64fd0fec) | MIT
+gliff-sw v0.5.0 (https://github.com/omacom/gliff?rev=64fd0fec49f22a6effcedcc799ad7420045c8506#64fd0fec) | MIT
+gliff-transport v0.5.0 (https://github.com/omacom/gliff?rev=64fd0fec49f22a6effcedcc799ad7420045c8506#64fd0fec) | MIT
+gliff-windows v0.6.0 | MIT
+hashbrown v0.17.1 | MIT OR Apache-2.0
+heck v0.5.0 | MIT OR Apache-2.0
+indexmap v2.14.2 | Apache-2.0 OR MIT
+is_terminal_polyfill v1.70.2 | MIT OR Apache-2.0
+itoa v1.0.18 | MIT OR Apache-2.0
+jobserver v0.1.35 | MIT OR Apache-2.0
+libc v0.2.191 | MIT OR Apache-2.0
+log v0.4.34 | MIT OR Apache-2.0
+memchr v2.8.3 | Unlicense OR MIT
+minicbor v2.3.1 | BlueOak-1.0.0
+minicbor-derive v0.19.5 (proc-macro) | BlueOak-1.0.0
+miniz_oxide v0.8.9 | MIT OR Zlib OR Apache-2.0
+miniz_oxide v0.9.1 | MIT OR Zlib OR Apache-2.0
+mio v1.2.4 | MIT
+nasm-rs v0.3.2 | MIT OR Apache-2.0
+once_cell v1.21.4 | MIT OR Apache-2.0
+once_cell_polyfill v1.70.2 | MIT OR Apache-2.0
+openh264 v0.9.10 | BSD-2-Clause
+openh264-sys2 v0.9.9 | BSD-2-Clause
+pin-project-lite v0.2.19 | Apache-2.0 OR MIT
+png v0.18.1 | MIT OR Apache-2.0
+proc-macro2 v1.0.107 | MIT OR Apache-2.0
+quote v1.0.47 | MIT OR Apache-2.0
+rayon v1.12.0 | MIT OR Apache-2.0
+rayon-core v1.13.0 | MIT OR Apache-2.0
+rustc_version v0.4.1 | MIT OR Apache-2.0
+safe_arch v1.2.0 | Zlib OR Apache-2.0 OR MIT
+same-file v1.0.6 | Unlicense/MIT
+semver v1.0.28 | MIT OR Apache-2.0
+serde v1.0.230 | MIT OR Apache-2.0
+serde_core v1.0.230 | MIT OR Apache-2.0
+serde_derive v1.0.230 (proc-macro) | MIT OR Apache-2.0
+serde_json v1.0.157 | MIT OR Apache-2.0
+serde_spanned v1.1.3 | MIT OR Apache-2.0
+sha2 v0.10.9 | MIT OR Apache-2.0
+shlex v2.0.1 | MIT OR Apache-2.0
+simd-adler32 v0.3.10 | MIT
+socket2 v0.6.5 | MIT OR Apache-2.0
+strsim v0.11.1 | MIT
+syn v2.0.119 | MIT OR Apache-2.0
+syn v3.0.10 | MIT OR Apache-2.0
+thiserror v2.0.21 | MIT OR Apache-2.0
+thiserror-impl v2.0.21 (proc-macro) | MIT OR Apache-2.0
+tokio v1.54.1 | MIT
+tokio-macros v2.7.2 (proc-macro) | MIT
+toml v1.2.3+spec-1.1.0 | MIT OR Apache-2.0
+toml_datetime v1.1.3+spec-1.1.0 | MIT OR Apache-2.0
+toml_parser v1.1.7+spec-1.1.0 | MIT OR Apache-2.0
+toml_writer v1.2.0+spec-1.1.0 | MIT OR Apache-2.0
+tracing v0.1.44 | MIT
+tracing-attributes v0.1.31 (proc-macro) | MIT
+tracing-core v0.1.36 | MIT
+typenum v1.20.1 | MIT OR Apache-2.0
+unicode-ident v1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0
+utf8parse v0.2.2 | Apache-2.0 OR MIT
+version_check v0.9.5 | MIT/Apache-2.0
+walkdir v2.5.0 | Unlicense/MIT
+wide v1.7.1 | Zlib OR Apache-2.0 OR MIT
+windows v0.62.2 | MIT OR Apache-2.0
+windows-collections v0.3.2 | MIT OR Apache-2.0
+windows-core v0.62.2 | MIT OR Apache-2.0
+windows-future v0.3.2 | MIT OR Apache-2.0
+windows-implement v0.60.2 (proc-macro) | MIT OR Apache-2.0
+windows-interface v0.59.3 (proc-macro) | MIT OR Apache-2.0
+windows-link v0.2.1 | MIT OR Apache-2.0
+windows-numerics v0.3.1 | MIT OR Apache-2.0
+windows-result v0.4.1 | MIT OR Apache-2.0
+windows-strings v0.5.1 | MIT OR Apache-2.0
+windows-sys v0.61.2 | MIT OR Apache-2.0
+windows-threading v0.2.1 | MIT OR Apache-2.0
+winnow v1.0.4 | MIT
+zmij v1.0.23 | MIT

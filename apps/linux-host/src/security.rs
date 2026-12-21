@@ -1,4 +1,4 @@
-use crate::{exchange, lan::LanAddress, protocol, IO_TIMEOUT, STOP};
+use crate::{exchange, lan::LanAddress, protocol, video, IO_TIMEOUT, STOP};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -195,6 +195,16 @@ struct SecureRequest {
     pair_code: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VideoRequest {
+    version: u32,
+    #[serde(rename = "type")]
+    kind: String,
+    client_token: Option<String>,
+    max_fps: u32,
+}
+
 struct Consent {
     digest: [u8; 32],
     expires: Instant,
@@ -213,6 +223,8 @@ pub struct Security {
     config: Arc<ServerConfig>,
     listener: TcpListener,
     scope: LanAddress,
+    engine: Option<PathBuf>,
+    video: Option<video::Session>,
 }
 
 impl Security {
@@ -232,6 +244,16 @@ impl Security {
         config.send_tls13_tickets = 0;
         let listener = TcpListener::bind((scope.address(), PORT))?;
         listener.set_nonblocking(true)?;
+        let engine = std::env::var_os("PO_LINK_VIDEO_ENGINE").map(PathBuf::from);
+        if engine
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute() || !path.is_file())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "video engine must be an absolute executable path",
+            ));
+        }
         Ok(Self {
             store,
             identity,
@@ -239,6 +261,8 @@ impl Security {
             config: Arc::new(config),
             listener,
             scope,
+            engine,
+            video: None,
         })
     }
 
@@ -284,19 +308,37 @@ impl Security {
 
     fn revoke(&mut self) -> Value {
         match self.change_digest(None) {
-            Ok(()) => json!({"version":1,"type":"revoked"}),
+            Ok(()) => {
+                self.video.take();
+                json!({"version":1,"type":"revoked"})
+            }
             Err(_) => protocol::error("storage_error"),
         }
     }
 
-    fn remote(&mut self, data: &[u8]) -> Value {
-        let Ok(request) = serde_json::from_slice::<SecureRequest>(data) else {
-            return protocol::error("invalid_request");
+    fn remote(&mut self, data: &[u8], engine: &mut Option<video::Engine>) -> Value {
+        let (request, max_fps) = match serde_json::from_slice::<VideoRequest>(data) {
+            Ok(video) if video.kind == "video_open" => (
+                SecureRequest {
+                    version: video.version,
+                    kind: video.kind,
+                    client_token: video.client_token,
+                    pair_code: None,
+                },
+                Some(video.max_fps),
+            ),
+            _ => match serde_json::from_slice::<SecureRequest>(data) {
+                Ok(request) => (request, None),
+                Err(_) => return protocol::error("invalid_request"),
+            },
         };
         if request.version != 1 {
             return protocol::error("unsupported_version");
         }
-        if !matches!(request.kind.as_str(), "pair" | "authenticate" | "revoke") {
+        if !matches!(
+            request.kind.as_str(),
+            "pair" | "authenticate" | "revoke" | "video_open"
+        ) {
             return protocol::error("unsupported_type");
         }
         let Some(token) = request.client_token.as_deref().and_then(decode::<32>) else {
@@ -338,6 +380,28 @@ impl Security {
         }
         if request.kind == "revoke" {
             self.revoke()
+        } else if request.kind == "video_open" {
+            let Some(fps @ (30 | 60)) = max_fps else {
+                return protocol::error("invalid_request");
+            };
+            let Some(binary) = &self.engine else {
+                return protocol::error("video_unavailable");
+            };
+            if self
+                .video
+                .as_ref()
+                .is_some_and(|session| !session.finished())
+            {
+                return protocol::error("video_busy");
+            }
+            self.video.take();
+            match video::Engine::start(binary, fps) {
+                Ok(started) => {
+                    *engine = Some(started);
+                    json!({"version":1,"type":"video_opened"})
+                }
+                Err(_) => protocol::error("video_unavailable"),
+            }
         } else {
             json!({"version":1,"type":"authenticated"})
         }
@@ -370,7 +434,12 @@ impl Security {
             deadline: Instant::now() + Duration::from_secs(4),
         };
         let mut tls = StreamOwned::new(connection, wire);
-        exchange(&mut tls, |data| self.remote(data))?;
+        let mut engine = None;
+        exchange(&mut tls, |data| self.remote(data, &mut engine))?;
+        if let Some(engine) = engine {
+            self.video = Some(engine.serve(tls.conn, tls.sock.stream));
+            return Ok(());
+        }
         tls.conn.send_close_notify();
         tls.flush()
     }

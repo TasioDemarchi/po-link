@@ -1,0 +1,18 @@
+# Motor de video de po-link (T9)
+
+Versiones fijadas por H1:
+
+- Linux: [Gliff v0.5.1](https://github.com/omacom/gliff/tree/fc8cb3bf7e940ac8820ca16efb3735c150283061), commit `fc8cb3bf7e940ac8820ca16efb3735c150283061`. Cargo.lock SHA-256 `0472d62feeefd5e2ca7c06be79a27da9b162347ae42a14dd12bd5baa61abcb83`.
+- Windows: [Gliff Windows zero-copy](https://github.com/wynandt/gliff-win/tree/46fed40bce8c18294b7330fc767c084b2d0d33cb), commit `46fed40bce8c18294b7330fc767c084b2d0d33cb`, árbol `fc0d71dcdfd3fe769e78f35dcc3284d16d0a94a1`, Cargo.lock LF SHA-256 `4918c98c15807d340c02c645c0604ecc07c5193f7a782d58ac6497aababfc7e8`. El checkout Windows con CRLF tiene hash `6b0272cbde6658b989bbe9c7700b503fc530079ecd50f3913ddf95b96f159f70`.
+
+## Construcción privada
+
+En clones externos de las fuentes, comprobar `git rev-parse HEAD` y aplicar el parche Linux desde este repositorio con `git apply --check /ruta/po-link/apps/video-engine/patches/gliff-v0.5.1-pacing.patch` y luego `git apply /ruta/po-link/apps/video-engine/patches/gliff-v0.5.1-pacing.patch`. Ejecutar con Rust/Cargo 1.100.1 `cargo build --locked --release -p gliff-server` y `cargo test --locked --release -p gliff-server`. El parche de integración tiene contexto normal. Las líneas de contexto vacías conservan su prefijo de espacio del formato unified diff, por lo que `git diff --check` sobre el archivo de parche puede señalar esos espacios; se conserva el hash del parche validado. Los parches históricos de diagnóstico de H1 requieren `git apply --unidiff-zero` y se conservan en `docs/experiments`.
+
+El parche de integración fija el piso de bytes en vuelo a cuatro cuadros, pacing por fase a 60 Hz, cap de sesión de 30/60 y modo `--video-only` que exige VA-API y Dual420 y conserva geometría base. El cap se lee por argumentos una vez. La ruta experimental Vulkan Video y la instrumentación histórica quedan excluidas del parche.
+
+En Windows, obtener el commit exacto mediante `git fetch origin 46fed40bce8c18294b7330fc767c084b2d0d33cb` y checkout detached. Usar Rust 1.99.1 (rust-toolchain.toml), NASM 3.02 verificado por el SHA-256 fijado en `scripts/install-nasm-windows.ps1` de upstream y MSVC/Windows SDK. Desde el clon Windows ejecutar `cargo +1.99.1 build --release --locked -p gliff-windows` y `cargo +1.99.1 test --locked -p gliff-windows`. Inventario Windows: `cargo tree --locked --target x86_64-pc-windows-msvc -p gliff-windows -e normal,build --prefix none --format '{p} | {l}'` y deduplicar, quitando la ruta local del paquete raíz. Ver [inventario de Windows](inventory/gliff-windows-msvc.txt) y [Linux H1](../../docs/h1-t4-gliff-server-dependencies.txt). Conservar LICENSE, NOTICE y avisos de ambos upstream y dependencias en T19. La distribución H.264 permanece pendiente según H1.
+
+## Ejecución T9
+
+Configurar `PO_LINK_VIDEO_ENGINE` con la ruta absoluta al servidor Linux compilado. El host se ejecuta con los parámetros H2 `--socket`, `--lan` y `--state-dir`. El cliente WPF usa `PO_LINK_VIDEO_CLIENT` (ejecutable Gliff Windows absoluto) y `PO_LINK_VIDEO_BRIDGE` (ejecutable PoLink.VideoBridge absoluto, compilado con .NET SDK 10.0.405). Con un vínculo autorizado, el inicio ofrece Video 30 FPS y Video 60 FPS, que abren una ventana nativa del motor. El proceso puente carga la credencial DPAPI, verifica el certificado fijado y solicita video sobre TLS H2. El motor usa una carpeta de configuración temporal por sesión con Sharp colour y GPU decode; los contadores de Gliff quedan en `stats.json` dentro de esa carpeta. La interfaz gráfica final, integración de entradas y resize se validarán en T10–T12 y la distribución en T19.
