@@ -32,8 +32,10 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private DateTime videoWindowDeadline;
     public bool VideoWindowReady { get; private set; }
     private int videoFps = 60;
-    public bool Fps30 { get => videoFps == 30; set { if (value) { videoFps = 30; Notify(); } } }
-    public bool Fps60 { get => videoFps == 60; set { if (value) { videoFps = 60; Notify(); } } }
+    public bool Fps30 { get => videoFps == 30; set { if (value) SetVideoFps(30); } }
+    public bool Fps60 { get => videoFps == 60; set { if (value) SetVideoFps(60); } }
+    public string PreferencesStatus { get; private set; } = "";
+    public bool HasPreferencesStatus => PreferencesStatus.Length != 0;
     public bool CanOpenVideo => IsLive && linked && credential is not null && videoSession is null && CanProbe;
     public bool VideoOpen => videoSession is not null;
     public string VideoStatus { get; private set; } = "";
@@ -55,6 +57,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool CanConfirmHost => CanProbe && SelectedHost is not null;
     public bool CanAuthorize => CanProbe && credential is null && SelectedHost?.Address.ToString() == confirmedAddress && confirmedAddress is not null;
     public bool CanStartPair => IsPreview || (credential is null && CanProbe);
+    public bool HasLink => IsPreview ? linked : credential is not null;
+    public string LinkFingerprint => IsPreview ? FullFingerprint : credential?.HostFingerprint ?? "";
+    public bool CanConfigure => IsPreview || (CanProbe && !VideoOpen);
     public bool CanManageLink => IsPreview || (credential is not null && CanProbe && !VideoOpen);
     public string ConnectLabel => "Conectar";
     public bool CanConnect => IsPreview || (credential is not null && CanProbe && !VideoOpen);
@@ -88,10 +93,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public string RevokeDescription => IsPreview ? "¿Revocar el vínculo con Omarchy? Si hay una sesión activa, se cerrará de forma segura. (Vista simulada)" : "¿Revocar el vínculo con Omarchy? Será necesario autorizarlo nuevamente desde la notebook.";
     public string SessionErrorDescription => $"Se perdió la conexión simulada con Omarchy ({Address}). No se envían entradas hasta reconectar.";
     public bool IsLinked => linked;
-    public bool OverlayHidden => Overlay == OverlayMode.Hidden;
-    public bool OverlayBasic => Overlay == OverlayMode.Basic;
-    public bool OverlayDetailed => Overlay == OverlayMode.Detailed;
-    public bool AutoConnect { get => autoConnect; set { autoConnect = value; Notify(); } }
+    public bool OverlayHidden { get => Overlay == OverlayMode.Hidden; set { if (value) SetOverlay(OverlayMode.Hidden); } }
+    public bool OverlayBasic { get => Overlay == OverlayMode.Basic; set { if (value) SetOverlay(OverlayMode.Basic); } }
+    public bool OverlayDetailed { get => Overlay == OverlayMode.Detailed; set { if (value) SetOverlay(OverlayMode.Detailed); } }
+    public bool AutoConnect
+    {
+        get => autoConnect;
+        set
+        {
+            if (autoConnect == value) return;
+            autoConnect = value;
+            SavePreferences();
+            Notify();
+        }
+    }
     public string Address { get => address; set { address = value; Notify(); } }
     public string ManualAddress { get => manualAddress; set { manualAddress = value; Notify(); } }
     public bool ShowRevoke { get => showRevoke; private set { showRevoke = value; Notify(); } }
@@ -138,7 +153,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             else NavigateTo(PreviewScreen.Home);
         });
         PairAction = new PreviewCommand(parameter => ChangePair(parameter?.ToString() ?? "Discovery"));
-        ChangeOverlay = new PreviewCommand(parameter => { Overlay = Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true); Notify(); });
+        ChangeOverlay = new PreviewCommand(parameter => SetOverlay(Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true)));
         Revoke = new PreviewCommand(parameter =>
         {
             if (IsLive && parameter?.ToString() == "Confirm") { _ = RunLinkActionAsync(true); return; }
@@ -149,6 +164,42 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Disconnect = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
         OpenVideo = new PreviewCommand(parameter => StartVideo(parameter?.ToString() == "30" ? 30 : 60));
         CloseVideo = new PreviewCommand(_ => StopVideo());
+    }
+
+    private void SetVideoFps(int fps)
+    {
+        if (videoFps == fps) return;
+        videoFps = fps;
+        SavePreferences();
+        Notify();
+    }
+
+    private void SetOverlay(OverlayMode overlay, bool notify = true)
+    {
+        if (Overlay == overlay) return;
+        Overlay = overlay;
+        SavePreferences();
+        if (notify) Notify();
+    }
+
+    private void SavePreferences()
+    {
+        if (IsPreview) return;
+        try
+        {
+            ClientPreferencesStore.Save(new ClientPreferences(AutoConnect, videoFps, Overlay.ToString().ToLowerInvariant()));
+            PreferencesStatus = "";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            PreferencesStatus = "No se pudieron guardar las preferencias. Los cambios se mantienen en esta apertura.";
+        }
+    }
+
+    private void SyncOverlay(VideoLauncher session, bool notify = true)
+    {
+        if (Enum.TryParse<OverlayMode>(session.ReadOverlay(), true, out var overlay))
+            SetOverlay(overlay, notify);
     }
 
     private void StartVideo(int fps)
@@ -162,6 +213,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                 {
                     if (videoSession != session) return;
                     videoWindowTimer.Stop();
+                    SyncOverlay(session, notify: false);
                     VideoWindowReady = false;
                     videoSession = null;
                     VideoStatus = session.Process.ExitCode == 0 ? "Sesión cerrada." : "El motor de video terminó con un error. Reintentá la conexión.";
@@ -169,12 +221,14 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                     Home = session.Process.ExitCode == 0 ? HomeState.Unavailable : HomeState.Error;
                     linked = false;
                     session.Process.Dispose();
+                    if (credential is not null) connectionTimer.Start();
                     Notify();
                 }), Overlay.ToString().ToLowerInvariant());
             Home = HomeState.Connecting;
             LinkStatus = "Abriendo el escritorio remoto…";
             VideoStatus = $"Escritorio remoto · {fps} FPS objetivo";
             videoWindowDeadline = DateTime.UtcNow.AddSeconds(15);
+            videoWindowTimer.Interval = TimeSpan.FromMilliseconds(100);
             videoWindowTimer.Start();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or Win32Exception or UnauthorizedAccessException)
@@ -189,10 +243,15 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private void CheckVideoWindow()
     {
         if (videoSession is not { } session) { videoWindowTimer.Stop(); return; }
+        if (VideoWindowReady)
+        {
+            SyncOverlay(session);
+            return;
+        }
         session.Process.Refresh();
         if (session.Process.MainWindowHandle != IntPtr.Zero)
         {
-            videoWindowTimer.Stop();
+            videoWindowTimer.Interval = TimeSpan.FromSeconds(1);
             VideoWindowReady = true;
             Notify();
         }
@@ -219,6 +278,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                     process.WaitForExit();
                 }
                 session.Cleanup();
+                SyncOverlay(session, notify: false);
                 VideoWindowReady = false;
                 videoSession = null;
                 process.Dispose();
@@ -231,6 +291,15 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public void EnableLive()
     {
         IsPreview = false;
+        var preferences = new ClientPreferences();
+        try { preferences = ClientPreferencesStore.Load(); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            PreferencesStatus = "No se pudieron leer las preferencias. Se aplicaron valores predeterminados.";
+        }
+        autoConnect = preferences.AutoConnect;
+        videoFps = preferences.VideoFps;
+        Overlay = Enum.Parse<OverlayMode>(preferences.Overlay, true);
         linked = false;
         address = "";
         Home = HomeState.Empty;
@@ -254,7 +323,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     public void StartLiveConnection()
     {
-        if (IsLive && credential is not null && AutoConnect) _ = RunLinkActionAsync(false);
+        if (IsLive && credential is not null) _ = RunLinkActionAsync(false, openVideo: AutoConnect);
     }
 
     public void CancelNetwork()

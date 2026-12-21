@@ -8,6 +8,11 @@ if (Environment.GetEnvironmentVariable("PO_LINK_TEST_VIDEO_CHILD") is { } childM
     VideoReviewRegression.RunChild(args, childMode);
     return;
 }
+if (args is ["--t18-preferences"])
+{
+    PreferencesRegression.Run();
+    return;
+}
 if (args is ["--review-video-lifecycle"])
 {
     await VideoReviewRegression.RunAsync();

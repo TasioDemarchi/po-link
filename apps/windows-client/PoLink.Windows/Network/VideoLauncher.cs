@@ -1,18 +1,23 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 
 namespace PoLink.Windows.Network;
 
 internal sealed class VideoLauncher
 {
     private readonly string directory;
+    private readonly string statsPath;
+    private string lastOverlay;
     private readonly object cleanupLock = new();
     public Process Process { get; }
 
-    private VideoLauncher(Process process, string directory)
+    private VideoLauncher(Process process, string directory, string statsPath, string overlay)
     {
         Process = process;
         this.directory = directory;
+        this.statsPath = statsPath;
+        lastOverlay = overlay;
     }
 
     public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit, string overlay = "hidden")
@@ -42,7 +47,7 @@ internal sealed class VideoLauncher
                 "--stats-out", stats })
                 start.ArgumentList.Add(argument);
             process = new Process { StartInfo = start, EnableRaisingEvents = true };
-            var session = new VideoLauncher(process, directory);
+            var session = new VideoLauncher(process, directory, stats, overlay);
             process.Exited += (_, _) =>
             {
                 session.Cleanup();
@@ -59,9 +64,31 @@ internal sealed class VideoLauncher
         }
     }
 
+    public string ReadOverlay()
+    {
+        lock (cleanupLock)
+        {
+            try
+            {
+                using var stream = new FileStream(statsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var document = JsonDocument.Parse(stream);
+                if (document.RootElement.TryGetProperty("overlay", out var value) &&
+                    value.ValueKind == JsonValueKind.String &&
+                    value.GetString() is "hidden" or "basic" or "detailed")
+                    lastOverlay = value.GetString()!;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+            return lastOverlay;
+        }
+    }
+
     public void Cleanup()
     {
-        lock (cleanupLock) DeleteDirectory(directory);
+        lock (cleanupLock)
+        {
+            ReadOverlay();
+            DeleteDirectory(directory);
+        }
     }
 
     public static void CleanupAbandonedDirectories()

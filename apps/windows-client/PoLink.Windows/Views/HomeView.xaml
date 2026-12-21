@@ -6,7 +6,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Margin="0,0,0,12">
             <TextBlock Text="Dispositivos" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" IsEnabled="{Binding CanManageLink}" AutomationProperties.Name="Configuración">
+            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding Navigate}" CommandParameter="Settings" IsEnabled="{Binding CanConfigure}" AutomationProperties.Name="Configuración">
                 <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="16" Margin="0,0,6,0"/><TextBlock Text="Configuración" VerticalAlignment="Center"/></StackPanel>
             </Button>
         </Grid>
@@ -61,6 +61,7 @@
                         <RadioButton Style="{StaticResource Segment}" Content="30 FPS" GroupName="VideoFps" IsChecked="{Binding Fps30}" Margin="0,0,12,0"/>
                         <RadioButton Style="{StaticResource Segment}" Content="60 FPS" GroupName="VideoFps" IsChecked="{Binding Fps60}"/>
                     </StackPanel>
+                    <TextBlock Text="{Binding PreferencesStatus}" Visibility="{Binding HasPreferencesStatus, Converter={StaticResource BoolVisibility}}" Foreground="{StaticResource Warning}" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                     <TextBlock Text="{Binding VideoStatus}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,0"/>
                 </StackPanel>
             </Grid>
