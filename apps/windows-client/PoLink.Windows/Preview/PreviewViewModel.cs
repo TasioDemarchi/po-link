@@ -28,6 +28,12 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private CancellationTokenSource? networkOperation;
     private LinkCredential? credential;
     private VideoLauncher? videoSession;
+    private readonly DispatcherTimer videoWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private DateTime videoWindowDeadline;
+    public bool VideoWindowReady { get; private set; }
+    private int videoFps = 60;
+    public bool Fps30 { get => videoFps == 30; set { if (value) { videoFps = 30; Notify(); } } }
+    public bool Fps60 { get => videoFps == 60; set { if (value) { videoFps = 60; Notify(); } } }
     public bool CanOpenVideo => IsLive && linked && credential is not null && videoSession is null && CanProbe;
     public bool VideoOpen => videoSession is not null;
     public string VideoStatus { get; private set; } = "";
@@ -49,9 +55,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool CanConfirmHost => CanProbe && SelectedHost is not null;
     public bool CanAuthorize => CanProbe && credential is null && SelectedHost?.Address.ToString() == confirmedAddress && confirmedAddress is not null;
     public bool CanStartPair => IsPreview || (credential is null && CanProbe);
-    public bool CanManageLink => IsPreview || (credential is not null && CanProbe);
-    public string ConnectLabel => IsPreview ? "Conectar" : linked ? "Reconectar" : "Conectar";
-    public bool CanConnect => IsPreview || (credential is not null && CanProbe);
+    public bool CanManageLink => IsPreview || (credential is not null && CanProbe && !VideoOpen);
+    public string ConnectLabel => "Conectar";
+    public bool CanConnect => IsPreview || (credential is not null && CanProbe && !VideoOpen);
     public bool CanConnectManually => IsLive && credential is not null && CanProbe &&
         Home is HomeState.Unavailable or HomeState.Error;
     public string AvailableLabel => IsPreview ? "Disponible" : "Autorizado";
@@ -117,15 +123,20 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     public PreviewViewModel()
     {
+        videoWindowTimer.Tick += (_, _) => CheckVideoWindow();
         connectionTimer.Tick += (_, _) => { connectionTimer.Stop(); _ = RunLinkActionAsync(false, monitor: true); };
         timer.Tick += (_, _) => { timer.Stop(); var transition = pendingTransition; pendingTransition = null; transition?.Invoke(); };
         Navigate = new PreviewCommand(parameter => NavigateTo((PreviewScreen)Enum.Parse(typeof(PreviewScreen), parameter?.ToString() ?? "Home", true)));
         Connect = new PreviewCommand(_ => BeginConnection());
         ConnectManually = new PreviewCommand(_ =>
         {
-            if (CanConnectManually) _ = RunLinkActionAsync(false, manualTarget: ManualAddress);
+            if (CanConnectManually) _ = RunLinkActionAsync(false, manualTarget: ManualAddress, openVideo: true);
         });
-        CancelConnection = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
+        CancelConnection = new PreviewCommand(_ =>
+        {
+            if (VideoOpen) StopVideo();
+            else NavigateTo(PreviewScreen.Home);
+        });
         PairAction = new PreviewCommand(parameter => ChangePair(parameter?.ToString() ?? "Discovery"));
         ChangeOverlay = new PreviewCommand(parameter => { Overlay = Enum.Parse<OverlayMode>(parameter?.ToString() ?? "Basic", true); Notify(); });
         Revoke = new PreviewCommand(parameter =>
@@ -143,28 +154,58 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private void StartVideo(int fps)
     {
         if (!CanOpenVideo || credential is null) return;
+        connectionTimer.Stop();
         try
         {
             videoSession = VideoLauncher.Start(credential, fps, session =>
                 System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
                     if (videoSession != session) return;
+                    videoWindowTimer.Stop();
+                    VideoWindowReady = false;
                     videoSession = null;
-                    VideoStatus = session.Process.ExitCode == 0 ? "Video cerrado." : "El motor de video terminó con un error.";
+                    VideoStatus = session.Process.ExitCode == 0 ? "Sesión cerrada." : "El motor de video terminó con un error. Reintentá la conexión.";
+                    LinkStatus = VideoStatus;
+                    Home = session.Process.ExitCode == 0 ? HomeState.Unavailable : HomeState.Error;
+                    linked = false;
                     session.Process.Dispose();
                     Notify();
-                }));
+                }), Overlay.ToString().ToLowerInvariant());
+            Home = HomeState.Connecting;
+            LinkStatus = "Abriendo el escritorio remoto…";
             VideoStatus = $"Escritorio remoto · {fps} FPS objetivo";
+            videoWindowDeadline = DateTime.UtcNow.AddSeconds(15);
+            videoWindowTimer.Start();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or Win32Exception or UnauthorizedAccessException)
         {
-            VideoStatus = "No se pudo abrir el motor de video.";
+            VideoStatus = "No se pudo abrir el motor de video. Verificá su configuración.";
+            LinkStatus = VideoStatus;
+            Home = HomeState.Error;
         }
         Notify();
     }
 
+    private void CheckVideoWindow()
+    {
+        if (videoSession is not { } session) { videoWindowTimer.Stop(); return; }
+        session.Process.Refresh();
+        if (session.Process.MainWindowHandle != IntPtr.Zero)
+        {
+            videoWindowTimer.Stop();
+            VideoWindowReady = true;
+            Notify();
+        }
+        else if (DateTime.UtcNow >= videoWindowDeadline)
+        {
+            videoWindowTimer.Stop();
+            StopVideo();
+        }
+    }
+
     public void StopVideo(bool waitForExit = false)
     {
+        videoWindowTimer.Stop();
         if (videoSession is not { } session) return;
         var process = session.Process;
         try
@@ -178,6 +219,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
                     process.WaitForExit();
                 }
                 session.Cleanup();
+                VideoWindowReady = false;
                 videoSession = null;
                 process.Dispose();
             }
@@ -212,7 +254,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     public void StartLiveConnection()
     {
-        if (IsLive && credential is not null && AutoConnect) BeginConnection();
+        if (IsLive && credential is not null && AutoConnect) _ = RunLinkActionAsync(false);
     }
 
     public void CancelNetwork()
@@ -295,7 +337,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
 
     private void BeginConnection()
     {
-        if (IsLive && credential is not null) { _ = RunLinkActionAsync(false); return; }
+        if (IsLive && credential is not null)
+        {
+            if (CanConnect) _ = RunLinkActionAsync(false, openVideo: true);
+            return;
+        }
         if (!linked) { NavigateTo(PreviewScreen.Pair); return; }
         Home = HomeState.Connecting;
         Notify();
@@ -435,7 +481,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         finally { PairCode = ""; FinishOperation(operation); }
     }
 
-    private async Task RunLinkActionAsync(bool revoke, bool monitor = false, string? manualTarget = null)
+    private async Task RunLinkActionAsync(bool revoke, bool monitor = false, string? manualTarget = null, bool openVideo = false)
     {
         if (credential is null || networkOperation is not null) return;
         var operation = new CancellationTokenSource();
@@ -486,6 +532,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             LinkStatus = ControlErrorMessage(error);
         }
         finally { FinishOperation(operation); }
+        if (openVideo && linked && Screen == PreviewScreen.Home && CanOpenVideo)
+            StartVideo(videoFps);
     }
 
     private void ForgetLink()

@@ -1,0 +1,279 @@
+diff --git a/crates/gliff-windows/src/window.rs b/crates/gliff-windows/src/window.rs
+index 5077dac..5a8bcab 100644
+--- a/crates/gliff-windows/src/window.rs
++++ b/crates/gliff-windows/src/window.rs
+@@ -469,7 +469,11 @@ impl App {
+             connected_sent: Last::new(),
+             retry_armed: Last::new(),
+             stats_out: parts.stats_out,
+-            overlay: crate::stream_stats::OverlayMode::Hidden,
++            overlay: match std::env::var("PO_LINK_OVERLAY").as_deref() {
++                Ok("basic") => crate::stream_stats::OverlayMode::Basic,
++                Ok("detailed") => crate::stream_stats::OverlayMode::Detailed,
++                _ => crate::stream_stats::OverlayMode::Hidden,
++            },
+             gpu_share: parts.gpu_share,
+             screen: RefCell::new((MonitorInfo::default(), (0, 0, 0, 0))),
+             frame_report: parts.frame_report,
+@@ -759,6 +763,20 @@ impl App {
+             .and_then(|id| self.views.get(&id))
+             .is_some_and(|view| view.resyncing);
+         let text = crate::tabs::window_title(status.as_ref(), resyncing);
++        let text = if std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") {
++            match status.as_ref() {
++                Some(crate::tabs::Status::Connecting) => "po-link · Omarchy · Conectando".to_owned(),
++                Some(crate::tabs::Status::Reconnecting { attempt, of, .. }) => {
++                    format!("po-link · Omarchy · Reconectando {attempt}/{of}")
++                }
++                Some(crate::tabs::Status::GaveUp(_)) => "po-link · Omarchy · Error de conexión".to_owned(),
++                Some(crate::tabs::Status::Stopped) => "po-link · Omarchy · Desconectado".to_owned(),
++                _ if resyncing => "po-link · Omarchy · Ajustando resolución".to_owned(),
++                _ => "po-link · Omarchy".to_owned(),
++            }
++        } else {
++            text
++        };
+         if text != self.title {
+             let title = HSTRING::from(text.as_str());
+             // SAFETY: our window; the string outlives the call.
+@@ -2058,6 +2076,19 @@ impl App {
+                 }
+                 Some(LRESULT(0))
+             }
++            WM_SYSCOMMAND if matches!(wparam.0 & 0xFFF0, 0x0020 | 0x0030 | 0x0040)
++                && std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") =>
++            {
++                self.overlay = match wparam.0 & 0xFFF0 {
++                    0x0020 => crate::stream_stats::OverlayMode::Hidden,
++                    0x0030 => crate::stream_stats::OverlayMode::Basic,
++                    _ => crate::stream_stats::OverlayMode::Detailed,
++                };
++                self.strip.invalidate();
++                self.sync_overlay();
++                self.redraw();
++                Some(LRESULT(0))
++            }
+             WM_SYSCOMMAND if wparam.0 & 0xFFF0 == IDM_FULLSCREEN => {
+                 self.toggle_fullscreen();
+                 Some(LRESULT(0))
+@@ -2263,6 +2294,12 @@ pub fn add_menu_item(hwnd: HWND) -> windows::core::Result<()> {
+         let menu = GetSystemMenu(hwnd, false);
+         AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+         AppendMenuW(menu, MF_STRING, IDM_FULLSCREEN, w!("Fullscreen\tF11"))?;
++        if std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") {
++            AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
++            AppendMenuW(menu, MF_STRING, 0x0020, w!("Overlay: Oculto"))?;
++            AppendMenuW(menu, MF_STRING, 0x0030, w!("Overlay: Básico"))?;
++            AppendMenuW(menu, MF_STRING, 0x0040, w!("Overlay: Detallado"))?;
++        }
+     }
+     Ok(())
+ }
+diff --git a/crates/gliff-windows/src/palette.rs b/crates/gliff-windows/src/palette.rs
+index 4332953..c55876e 100644
+--- a/crates/gliff-windows/src/palette.rs
++++ b/crates/gliff-windows/src/palette.rs
+@@ -95,6 +95,35 @@ pub struct Palette {
+ }
+ 
+ impl Palette {
++    pub fn active() -> Palette {
++        if std::env::var("PO_LINK_SESSION_MODE").as_deref() != Ok("interactive") {
++            return Self::DARK;
++        }
++        Palette {
++            strip: Rgb::hex(0x1a_1a_22),
++            tab_shown: Rgb::hex(0x22_32_49),
++            tab_hover: Rgb::hex(0x2a_2a_37),
++            text: Rgb::hex(0xdc_d7_ba),
++            text_dim: Rgb::hex(0xa6_a6_9c),
++            ok: Rgb::hex(0x98_bb_6c),
++            warn: Rgb::hex(0xe6_c3_84),
++            err: Rgb::hex(0xe4_68_76),
++            accent: Rgb::hex(0x7f_b4_ca),
++            ring: Rgb::hex(0xa6_a6_9c),
++            backdrop: Rgb::hex(0x1f_1f_28),
++            field: Rgb::hex(0x24_24_30),
++            field_border: Rgb::hex(0x72_71_69),
++            placeholder: Rgb::hex(0xa6_a6_9c),
++            go: Rgb::hex(0x22_32_49),
++            go_hover: Rgb::hex(0x2a_2a_37),
++            primary: Rgb::hex(0x22_32_49),
++            primary_hover: Rgb::hex(0x2a_2a_37),
++            panel_backdrop: Rgb::hex(0x1f_1f_28),
++            overlay_fill: Rgb::hex(0x1f_1f_28),
++            overlay_text: Rgb::hex(0xdc_d7_ba),
++        }
++    }
++
+     pub const DARK: Palette = {
+         let strip = Rgb::hex(0x30_30_30);
+         let white = Rgb::hex(0xff_ff_ff);
+diff --git a/crates/gliff-windows/src/panel_win.rs b/crates/gliff-windows/src/panel_win.rs
+index 605e279..4d20cf3 100644
+--- a/crates/gliff-windows/src/panel_win.rs
++++ b/crates/gliff-windows/src/panel_win.rs
+@@ -105,7 +105,7 @@ pub fn create(parent: HWND) -> windows::core::Result<PanelWin> {
+         Ok(PanelWin {
+             hwnd,
+             fonts: Fonts::new(),
+-            palette: Palette::DARK,
++            palette: Palette::active(),
+             layout: None,
+             hover: None,
+             tracking: false,
+diff --git a/crates/gliff-windows/src/strip_win.rs b/crates/gliff-windows/src/strip_win.rs
+index 57323c2..cfe1340 100644
+--- a/crates/gliff-windows/src/strip_win.rs
++++ b/crates/gliff-windows/src/strip_win.rs
+@@ -302,7 +302,7 @@ pub fn create(parent: HWND, dpi: u32) -> windows::core::Result<StripWin> {
+         );
+         let fonts = Fonts::new();
+         let edit = crate::strip_edit::create(hwnd, fonts.get(metrics.text, false))?;
+-        let brush = CreateSolidBrush(COLORREF(Palette::DARK.field.colorref()));
++        let brush = CreateSolidBrush(COLORREF(Palette::active().field.colorref()));
+         let (rule, slide) = (
+             Rule::at(dpi, metrics.strip_height),
+             Slide::new(metrics.strip_height),
+@@ -312,7 +312,7 @@ pub fn create(parent: HWND, dpi: u32) -> windows::core::Result<StripWin> {
+             parent,
+             fonts,
+             metrics,
+-            palette: Palette::DARK,
++            palette: Palette::active(),
+             items: Vec::new(),
+             shown: None,
+             layout: Layout::default(),
+@@ -817,7 +817,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
+             return LRESULT(0);
+         }
+         WM_CTLCOLOREDIT => {
+-            let (text, field) = crate::strip_edit::colours(&Palette::DARK);
++            let (text, field) = crate::strip_edit::colours(&Palette::active());
+             let brush = with_app(|app| app.strip.brush).unwrap_or_default();
+             // SAFETY: the DC the system passed for this message.
+             unsafe {
+diff --git a/crates/gliff-windows/src/strip_edit.rs b/crates/gliff-windows/src/strip_edit.rs
+index ce6a720..6efefed 100644
+--- a/crates/gliff-windows/src/strip_edit.rs
++++ b/crates/gliff-windows/src/strip_edit.rs
+@@ -190,7 +190,7 @@ fn paint_hint(hwnd: HWND) {
+         SetBkMode(hdc, TRANSPARENT);
+         SetTextColor(
+             hdc,
+-            windows::Win32::Foundation::COLORREF(Palette::DARK.placeholder.colorref()),
++            windows::Win32::Foundation::COLORREF(Palette::active().placeholder.colorref()),
+         );
+         let mut hint: Vec<u16> = PLACEHOLDER.encode_utf16().collect();
+         DrawTextW(
+diff --git a/crates/gliff-windows/src/stats_overlay.rs b/crates/gliff-windows/src/stats_overlay.rs
+index eeeb92c..ac41754 100644
+--- a/crates/gliff-windows/src/stats_overlay.rs
++++ b/crates/gliff-windows/src/stats_overlay.rs
+@@ -94,7 +94,7 @@ pub fn layout(
+             bottom: size.1,
+         },
+         radius: 0,
+-        fill: Palette::DARK.overlay_fill,
++        fill: Palette::active().overlay_fill,
+     }];
+     for (i, text) in lines.into_iter().enumerate() {
+         let top = pad + i as i32 * line_height;
+@@ -107,7 +107,7 @@ pub fn layout(
+             },
+             text,
+             size: font,
+-            color: Palette::DARK.overlay_text,
++            color: Palette::active().overlay_text,
+             bold: false,
+         });
+     }
+@@ -140,7 +140,7 @@ pub(crate) struct Bitmap {
+ pub(crate) fn raster(text: &str, dpi: u32, available: (u32, u32)) -> Option<Bitmap> {
+     use crate::strip_gdi::{DcMeasure, Fonts, Surface};
+     let fonts = Fonts::monospace();
+-    let measure_surface = Surface::new(None, 1, 1, Palette::DARK.overlay_fill)?;
++    let measure_surface = Surface::new(None, 1, 1, Palette::active().overlay_fill)?;
+     let measure = DcMeasure {
+         hdc: measure_surface.dc(),
+         fonts: &fonts,
+@@ -150,7 +150,7 @@ pub(crate) fn raster(text: &str, dpi: u32, available: (u32, u32)) -> Option<Bitm
+         None,
+         l.size.0 as i32,
+         l.size.1 as i32,
+-        Palette::DARK.overlay_fill,
++        Palette::active().overlay_fill,
+     )?;
+     bitmap.draw(&fonts, &l.ops);
+     Some(Bitmap {
+@@ -200,11 +200,11 @@ mod tests {
+         let l = layout("CPU  30 fps", 96, (800, 600), &Mono).expect("layout");
+         assert!(matches!(
+             l.ops[0],
+-            Op::Rect { fill, .. } if fill == crate::palette::Palette::DARK.overlay_fill
++            Op::Rect { fill, .. } if fill == crate::palette::Palette::active().overlay_fill
+         ));
+         assert!(l.ops.iter().any(|op| matches!(
+             op,
+-            Op::Text { color, .. } if *color == crate::palette::Palette::DARK.overlay_text
++            Op::Text { color, .. } if *color == crate::palette::Palette::active().overlay_text
+         )));
+     }
+     #[test]
+diff --git a/crates/gliff-windows/src/layout.rs b/crates/gliff-windows/src/layout.rs
+index 4fd6041..fa66e6b 100644
+--- a/crates/gliff-windows/src/layout.rs
++++ b/crates/gliff-windows/src/layout.rs
+@@ -172,6 +172,23 @@ pub fn remote_to_client(
+ /// logical pixels on a display of `device` scale. Offsets are snapped to
+ /// device pixels.
+ pub fn layout(view: (u32, u32), device: f64, width: f64, height: f64) -> Option<Layout> {
++    static NATIVE_FIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let native_fit = *NATIVE_FIT.get_or_init(|| {
++        std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive")
++    });
++    layout_with_native_fit(view, device, width, height, native_fit)
++}
++
++/// A po-link desktop that fits the viewport stays at one device pixel per
++/// view pixel. A smaller viewport can still fit the previous frame while
++/// resize is negotiated.
++fn layout_with_native_fit(
++    view: (u32, u32),
++    device: f64,
++    width: f64,
++    height: f64,
++    native_fit: bool,
++) -> Option<Layout> {
+     let (vw, vh) = (f64::from(view.0), f64::from(view.1));
+     if vw <= 0.0
+         || vh <= 0.0
+@@ -197,7 +214,9 @@ pub fn layout(view: (u32, u32), device: f64, width: f64, height: f64) -> Option<
+     let alignment = clean_mode(2, 2, device.clamp(0.5, 4.0) as f32).0;
+     let integer = fit.floor();
+     let slack = (pixel_width - vw * integer).min(pixel_height - vh * integer);
+-    let factor = if integer >= 1.0 && slack < f64::from(alignment) + 1.0 {
++    let factor = if native_fit && fit >= 1.0 {
++        1.0
++    } else if integer >= 1.0 && slack < f64::from(alignment) + 1.0 {
+         integer
+     } else {
+         fit
+diff --git a/crates/gliff-windows/src/layout/tests.rs b/crates/gliff-windows/src/layout/tests.rs
+index 95689a5..e8dc7ae 100644
+--- a/crates/gliff-windows/src/layout/tests.rs
++++ b/crates/gliff-windows/src/layout/tests.rs
+@@ -379,3 +379,13 @@ fn input_hit_test_uses_the_presented_viewport_in_device_pixels() {
+     }
+     assert!(!client_in_picture((0, 0), (2000, 900), 96, (200, 100)));
+ }
++
++#[test]
++fn po_link_uses_native_pixels_with_alignment_margins() {
++    for (view, area) in [((1426, 874), (1440, 900)), ((3390, 1380), (3392, 1384))] {
++        let l = super::layout_with_native_fit(view, 1.0, f64::from(area.0), f64::from(area.1), true).unwrap();
++        let viewport = l.viewport(1.0);
++        assert_eq!((viewport.width, viewport.height), view);
++        assert_eq!(l.filter(), Filter::Point);
++    }
++}

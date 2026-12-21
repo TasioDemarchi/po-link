@@ -57,9 +57,9 @@
                 </StackPanel>
                 <StackPanel Grid.Row="2" Margin="0,12,0,0" Visibility="{Binding IsLive, Converter={StaticResource BoolVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="Escritorio 30 FPS" Command="{Binding OpenVideo}" CommandParameter="30" IsEnabled="{Binding CanOpenVideo}" Margin="0,0,6,0"/>
-                        <Button Content="Escritorio 60 FPS" Command="{Binding OpenVideo}" CommandParameter="60" IsEnabled="{Binding CanOpenVideo}" Margin="0,0,6,0"/>
-                        <Button Content="Desconectar" Command="{Binding CloseVideo}" IsEnabled="{Binding VideoOpen}"/>
+                        <TextBlock Text="Cadencia objetivo" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <RadioButton Style="{StaticResource Segment}" Content="30 FPS" GroupName="VideoFps" IsChecked="{Binding Fps30}" Margin="0,0,12,0"/>
+                        <RadioButton Style="{StaticResource Segment}" Content="60 FPS" GroupName="VideoFps" IsChecked="{Binding Fps60}"/>
                     </StackPanel>
                     <TextBlock Text="{Binding VideoStatus}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,0"/>
                 </StackPanel>

@@ -50,3 +50,9 @@ Aplicar [minimización Linux](patches/gliff-v0.5.1-minimize.patch) después de T
 ## Ampliación T16 (recuperación)
 
 Se reutilizan los motores fijados y los parches aprobados hasta T15. Reconstruir `po-link-host`, WPF y `PoLink.VideoBridge` con las fuentes T16. El host supervisa la sesión interactiva mediante una unidad transitoria independiente, recupera el snapshot pendiente al reiniciar y limita la espera TCP ante cortes silenciosos. Windows inicia el renderer y el puente dentro de un Job Object de terminación al cierre del proceso lanzador. Véase [T16](../../docs/h4-t16-recuperacion.md).
+
+## Ampliación T17 (interfaz)
+
+Aplicar [interfaz Windows](patches/gliff-win-v0.6.0-t17-ui.patch) sobre el árbol aprobado T15 mediante git apply --check y git apply. Reconstruir y probar el motor Windows con Rust 1.99.1, según los comandos anteriores. Sin cambios del motor Linux ni del protocolo. La paleta Kanagawa y el título de po-link se aplican al modo interactivo; el lanzador transmite la selección inicial de overlay en PO_LINK_OVERLAY. El menú nativo de sistema ofrece los tres modos; el control de estadísticas existente sigue alternándolos.
+
+El cliente po-link fija el 125% como escala inicial de cada sesión, independientemente del DPI de Windows. El selector nativo conserva las opciones originales del motor. El modo interactivo presenta a escala 1:1 siempre que el frame quepa en el viewport, y conserva márgenes de alineación en lugar de interpolar los píxeles. El mismo layout se usa para el cursor y la presentación. La escala forma parte de la configuración temporal de video; la persistencia de preferencias sigue en T18.

@@ -18,6 +18,16 @@ public partial class MainWindow : Window
         Closed += (_, _) => { preview.StopVideo(waitForExit: true); preview.CancelNetwork(); };
         SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(RespectMonitorWorkArea);
         preview.ScreenChanged += (_, _) => SizeForScreen();
+        preview.PropertyChanged += (_, _) =>
+        {
+            if (!preview.IsLive) return;
+            if (preview.VideoWindowReady && IsVisible) Hide();
+            else if (!preview.VideoWindowReady && !IsVisible && IsLoaded)
+            {
+                Show();
+                Activate();
+            }
+        };
         SizeForScreen();
     }
 

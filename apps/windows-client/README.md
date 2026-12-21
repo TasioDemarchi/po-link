@@ -1,6 +1,6 @@
 # Cliente Windows de po-link
 
-Cliente nativo WPF con descubrimiento y comprobación de disponibilidad LAN de H2/T6 y vinculación autenticada TLS 1.3 de T7. Conserva las pantallas simuladas aprobadas de H5/T17 como escenarios de previsualización.
+Cliente nativo WPF con descubrimiento y comprobación de disponibilidad LAN de H2/T6 y vinculación autenticada TLS 1.3 de T7. Integra el inicio WPF con el motor nativo de escritorio remoto de H3/H4. Las pantallas simuladas aprobadas se conservan en el modo explícito de previsualización.
 
 ## Compilar y ejecutar
 
@@ -24,9 +24,13 @@ Iniciar sin argumentos, seleccionar Vincular dispositivo y esperar la búsqueda 
 
 Comprobar el equipo y seleccionar Vincular equipo. En Omarchy, solicitar `pair_prepare` por el socket Unix privado según el README del host, e ingresar la huella SHA-256 y el código de autorización local de 120 s en la aplicación. Seleccionar Autorizar vínculo. El éxito requiere TLS 1.3 con la huella comprobada y el consentimiento válido. La credencial se guarda mediante DPAPI de usuario.
 
-Al reiniciar la aplicación, T8 intenta conectar automáticamente usando el vínculo DPAPI. El inicio muestra Autorizado únicamente tras autenticar con TLS 1.3. Si la dirección anterior falla, busca otros anuncios LAN y solo guarda una nueva IP después de comprobar la misma huella y token. Mientras el inicio está autorizado, repite la comprobación cada cinco segundos. Si falla la reconexión, permite reintentar en un clic. Cancelar detiene el intento en curso. En Configuración, Revocar vínculo requiere confirmación, localiza al host autorizado, revoca la credencial y elimina el vínculo local. La conexión se refiere al control V1; video y entradas se integran en H3.
+Al reiniciar la aplicación, T8 comprueba automáticamente el vínculo DPAPI. El inicio muestra Autorizado únicamente tras autenticar con TLS 1.3. Si la dirección anterior falla, busca otros anuncios LAN y solo guarda una nueva IP después de comprobar la misma huella y token. Mientras el inicio está autorizado, repite la comprobación cada cinco segundos. Si falla la reconexión, permite reintentar en un clic. Cancelar detiene el intento en curso. En Configuración, Revocar vínculo requiere confirmación, localiza al host autorizado, revoca la credencial y elimina el vínculo local.
 
 El cliente admite una sola instancia operativa por usuario de Windows. Una segunda apertura informa que no pudo reservar el acceso exclusivo y sale antes de leer el vínculo. Las vistas explícitas de previsualización pueden abrirse independientemente. En No disponible o Error de enlace, el campo de IP de reconexión permite comprobar una dirección privada manualmente usando el vínculo existente; la dirección solo se guarda después de autenticar el mismo certificado y token. Si la identidad autenticada rechaza el token, se retira el vínculo como en la reconexión automática.
+
+## Abrir el escritorio remoto
+
+Configurar las rutas absolutas a los ejecutables aprobados de Gliff y PoLink.VideoBridge mediante PO_LINK_VIDEO_CLIENT y PO_LINK_VIDEO_BRIDGE, y DOTNET_ROOT si el SDK está fuera de PATH. Construir el motor con todos los parches hasta T17 según [el README del motor](../video-engine/README.md). Seleccionar 30 o 60 FPS en el inicio y Conectar. El cliente vuelve a autenticar el vínculo fijado antes de iniciar el renderer. La ventana nativa toma el escritorio y permite redimensionar, maximizar y minimizar; al cerrarla se vuelve al inicio. El motor conserva su conexión segura, manejo de entradas, métricas y recuperación H3/H4. La modalidad del overlay se elige en Configuración para la siguiente apertura y puede alternarse desde el control de estadísticas o elegirse en el menú de sistema de la sesión. Cada sesión comienza con escala remota de 125%, conservada en las solicitudes de resize. El renderer mantiene píxeles nativos y acepta pequeños márgenes de alineación. Las preferencias son de memoria durante T17.
 
 ## Explorar las pantallas
 

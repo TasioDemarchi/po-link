@@ -15,7 +15,7 @@ internal sealed class VideoLauncher
         this.directory = directory;
     }
 
-    public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit)
+    public static VideoLauncher Start(LinkCredential credential, int fps, Action<VideoLauncher> onExit, string overlay = "hidden")
     {
         if (fps is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(fps));
         VideoProcessJob.Ensure();
@@ -33,10 +33,11 @@ internal sealed class VideoLauncher
         {
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "config.toml"),
-                $"[overrides.\"{address}\"]\nsharp_colour = true\ngpu_decode = true\nshare_clipboard = false\n");
+                $"[overrides.\"{address}\"]\nsharp_colour = true\ngpu_decode = true\nshare_clipboard = false\nscale = 1.25\n");
             var start = new ProcessStartInfo(renderer) { UseShellExecute = false };
             start.Environment["PO_LINK_SESSION_MODE"] = "interactive";
-            foreach (var argument in new[] { address, "--headless", "--no-clipboard", "--sharp-colour", "--super-l", "chord", "--grab-follows", "focus", "--local-chords", "alt+tab,alt+shift+tab,win+shift+s", "--config-dir", directory,
+            start.Environment["PO_LINK_OVERLAY"] = overlay;
+            foreach (var argument in new[] { address, "--headless", "--no-clipboard", "--sharp-colour", "--super-l", "chord", "--grab-follows", "focus", "--local-chords", "alt+tab,alt+shift+tab,alt+space,win+shift+s", "--config-dir", directory,
                 "--ssh", bridge, "--max-fps", fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "--stats-out", stats })
                 start.ArgumentList.Add(argument);

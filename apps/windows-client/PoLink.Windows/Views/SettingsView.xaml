@@ -13,7 +13,7 @@
                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding AutoConnect, Mode=TwoWay}" AutomationProperties.Name="Conexión automática" VerticalAlignment="Center"/>
                 </Grid>
             </Border>
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16" Visibility="{Binding IsPreview, Converter={StaticResource BoolVisibility}}">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="Overlay de sesión" Style="{StaticResource Title}"/><TextBlock Text="Indicador discreto y no interactivo sobre el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
                     <UniformGrid Columns="3" AutomationProperties.Name="Preferencia de overlay">
