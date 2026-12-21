@@ -1,0 +1,271 @@
+--- a/crates/gliff-windows/src/cli.rs
++++ b/crates/gliff-windows/src/cli.rs
+@@ -108,6 +108,9 @@
+     /// Which codes the two thumb buttons send (default `upstream`: 0x113 and 0x114, the pinned server's codes).
+     #[arg(long, value_enum)]
+     pub side_buttons: Option<SideButtons>,
++    /// Require sharp colour for every connection, overriding saved machine choices.
++    #[arg(long)]
++    pub sharp_colour: bool,
+     /// Do not share the clipboard with the remote machine.
+     #[arg(long)]
+     pub no_clipboard: bool,
+--- a/crates/gliff-windows/src/machine_choices.rs
++++ b/crates/gliff-windows/src/machine_choices.rs
+@@ -12,7 +12,7 @@
+ //! menu shows it greyed and says why.
+ //! `send_win_l` is locked by any `--super-l` flag (on for `registry`, off for
+ //! `chord` and `off`); with no choice, `super_l = "registry"` in the file
+-//! turns it on.
++//! turns it on. `--sharp-colour` locks sharp colour on for every machine.
+ 
+ use std::cell::RefCell;
+ use std::rc::Rc;
+@@ -368,12 +368,13 @@
+     pub screen: Option<Lock<Screen>>,
+     pub max_fps: Option<Lock<MaxFps>>,
+     pub share_clipboard: Option<Lock<bool>>,
++    pub sharp_colour: Option<Lock<bool>>,
+     pub send_win_l: Option<Lock<bool>>,
+ }
+ 
+ impl Locks {
+     /// From the flags' layer and the merged settings.
+-    pub fn new(flags: &Layer, resolved: &Resolved) -> Self {
++    pub fn new(flags: &Layer, resolved: &Resolved, sharp_colour: bool) -> Self {
+         let screen = if flags.screen == Some(Screen::Own) {
+             Some(Lock {
+                 value: Screen::Own,
+@@ -421,10 +422,16 @@
+                 "Locked: this window was started with --super-l, which applies to every machine."
+                     .to_owned(),
+         });
++        let sharp_colour = sharp_colour.then(|| Lock {
++            value: true,
++            origin: Origin::Flag,
++            reason: "Locked: this window was started with --sharp-colour.".to_owned(),
++        });
+         Self {
+             screen,
+             max_fps,
+             share_clipboard,
++            sharp_colour,
+             send_win_l,
+         }
+     }
+@@ -473,9 +480,10 @@
+     pub share_clipboard: bool,
+     pub share_origin: Origin,
+     pub share_lock: Option<String>,
+-    /// Off unless the machine's choice turns it on; nothing locks it.
++    /// Off unless the machine's choice or the --sharp-colour flag turns it on.
+     pub sharp_colour: bool,
+     pub sharp_origin: Origin,
++    pub sharp_lock: Option<String>,
+     /// Off unless the machine's choice turns it on; nothing locks it.
+     pub gpu_decode: bool,
+     pub gpu_origin: Origin,
+@@ -525,10 +533,12 @@
+                     None,
+                 ),
+             };
+-        let (sharp_colour, sharp_origin) = match choice.sharp_colour {
+-            Some(sharp) => (sharp, Origin::Machine),
+-            None => (false, Origin::Default),
+-        };
++        let (sharp_colour, sharp_origin, sharp_lock) =
++            match (&locks.sharp_colour, choice.sharp_colour) {
++                (Some(lock), _) => (lock.value, lock.origin, Some(lock.reason.clone())),
++                (None, Some(sharp)) => (sharp, Origin::Machine, None),
++                (None, None) => (false, Origin::Default, None),
++            };
+         let (gpu_decode, gpu_origin) = match choice.gpu_decode {
+             Some(gpu) => (gpu, Origin::Machine),
+             None => (true, Origin::Default),
+@@ -557,6 +567,7 @@
+             share_lock,
+             sharp_colour,
+             sharp_origin,
++            sharp_lock,
+             gpu_decode,
+             gpu_origin,
+             send_win_l,
+@@ -602,7 +613,7 @@
+         let max_fps = self.max_fps_lock.is_none()
+             && self.max_fps.server_arg(monitor_refresh_hz) != live.max_fps_arg;
+         let share = self.share_lock.is_none() && self.share_clipboard != live.share_clipboard;
+-        let sharp = self.sharp_colour != live.sharp_colour;
++        let sharp = self.sharp_lock.is_none() && self.sharp_colour != live.sharp_colour;
+         let gpu = self.gpu_decode != live.gpu_decode;
+         screen || scale || max_fps || share || sharp || gpu
+     }
+@@ -634,7 +645,7 @@
+             "sharp_colour": {
+                 "value": self.sharp_colour,
+                 "source": self.sharp_origin.name(),
+-                "locked": false,
++                "locked": self.sharp_lock.is_some(),
+             },
+             "gpu_decode": {
+                 "value": self.gpu_decode,
+--- a/crates/gliff-windows/src/machine_choices/tests.rs
++++ b/crates/gliff-windows/src/machine_choices/tests.rs
+@@ -29,7 +29,7 @@
+     let (file, notes) = Layer::from_table(&table);
+     assert!(notes.is_empty(), "no note expected: {notes:?}");
+     let resolved = resolve(&args.layer(), &file).expect("no overlap");
+-    let locks = Locks::new(&args.layer(), &resolved);
++    let locks = Locks::new(&args.layer(), &resolved, args.sharp_colour);
+     (resolved, locks)
+ }
+ 
+@@ -624,3 +624,23 @@
+     assert_eq!(MaxFps::Monitor.server_arg(1.0), None);
+     assert_eq!(MaxFps::Monitor.server_arg(f64::NAN), None);
+ }
++
++#[test]
++fn po_link_flags_override_saved_colour_and_lock_policy_on_every_connection() {
++    let (resolved, locks) = world(
++        &["--sharp-colour", "--super-l", "chord"],
++        "super_l = \"registry\"",
++    );
++    let book = std::rc::Rc::new(std::cell::RefCell::new(Choices::default()));
++    let rules = Rules::new(resolved, locks, book.clone());
++    let machine = host("user@host");
++    for _ in 0..2 {
++        book.borrow_mut().set_sharp_colour(&machine, false);
++        book.borrow_mut().set_send_win_l(&machine, true);
++        let connection = rules.connection(&machine);
++        assert!(connection.sharp_colour && connection.sharp_lock.is_some());
++        assert!(!connection.send_win_l && connection.send_win_l_lock.is_some());
++        assert_eq!(connection.colour(), crate::session::Colour::Sharp);
++        assert_eq!(connection.to_json()["sharp_colour"]["locked"], true);
++    }
++}
+--- a/crates/gliff-windows/src/resize_gate/tests.rs
++++ b/crates/gliff-windows/src/resize_gate/tests.rs
+@@ -314,6 +314,7 @@
+         share_lock: None,
+         sharp_colour: false,
+         sharp_origin: Origin::Default,
++        sharp_lock: None,
+         gpu_decode: true,
+         gpu_origin: Origin::Default,
+         send_win_l: false,
+--- a/crates/gliff-windows/src/session_set/tests.rs
++++ b/crates/gliff-windows/src/session_set/tests.rs
+@@ -829,7 +829,7 @@
+         ..Layer::default()
+     };
+     let resolved = resolve(&Layer::default(), &file).expect("default settings");
+-    let locks = Locks::new(&Layer::default(), &resolved);
++    let locks = Locks::new(&Layer::default(), &resolved, false);
+     let rules = Rc::new(Rules::new(resolved, locks, Rc::clone(&book)));
+ 
+     let world = Rc::new(World::default());
+@@ -1078,7 +1078,7 @@
+ 
+     let book = ChoiceBook::default();
+     let resolved = resolve(&Layer::default(), &Layer::default()).expect("default settings");
+-    let locks = Locks::new(&Layer::default(), &resolved);
++    let locks = Locks::new(&Layer::default(), &resolved, false);
+     let rules = Rules::new(resolved, locks, Rc::clone(&book));
+     let before = rules.connection(&host("a@x"));
+     let live = before.running(60.0);
+--- a/crates/gliff-windows/src/startup.rs
++++ b/crates/gliff-windows/src/startup.rs
+@@ -63,7 +63,7 @@
+         let dir = ConfigDir::resolve(args.config_dir.clone(), env_dir, app_data)?;
+         let (config, mut notes) = ConfigFile::load(&dir.config_file());
+         let resolved = resolve(&args.layer(), config.settings())?;
+-        let locks = Locks::new(&args.layer(), &resolved);
++        let locks = Locks::new(&args.layer(), &resolved, args.sharp_colour);
+         let (history, history_notes) =
+             HistoryFile::load(&dir.history_file(), resolved.settings.remember_recent_hosts);
+         notes.extend(history_notes);
+--- a/crates/gliff-windows/src/strip/menu.rs
++++ b/crates/gliff-windows/src/strip/menu.rs
+@@ -224,8 +224,11 @@
+         label: "Sharp colour",
+         mark: Mark::Check,
+         selected: connection.sharp_colour,
+-        enabled: true,
+-    });
++        enabled: connection.sharp_lock.is_none(),
++    });
++    if let Some(reason) = &connection.sharp_lock {
++        rows.push(Entry::Note(reason.clone()));
++    }
+     rows.push(Entry::Choice {
+         command: Command::GpuDecode(!connection.gpu_decode),
+         label: "GPU decode",
+--- a/crates/gliff-windows/src/strip/menu/tests.rs
++++ b/crates/gliff-windows/src/strip/menu/tests.rs
+@@ -45,6 +45,7 @@
+         share_lock: None,
+         sharp_colour: false,
+         sharp_origin: Origin::Default,
++        sharp_lock: None,
+         gpu_decode: false,
+         gpu_origin: Origin::Default,
+         send_win_l: false,
+@@ -478,6 +479,7 @@
+         share_lock: Some("Locked: this window was started with --no-clipboard, which turns the clipboard off for every machine.".to_owned()),
+         sharp_colour: false,
+         sharp_origin: Origin::Default,
++        sharp_lock: None,
+         gpu_decode: false,
+         gpu_origin: Origin::Default,
+         send_win_l: false,
+@@ -903,3 +905,16 @@
+         Some("=> Reconnect now to apply")
+     );
+ }
++
++#[test]
++fn mandatory_sharp_colour_is_checked_and_disabled() {
++    let locked = Connection {
++        sharp_colour: true,
++        sharp_origin: Origin::Flag,
++        sharp_lock: Some("Locked by --sharp-colour".into()),
++        ..plain()
++    };
++    let rows = connection_rows(&locked);
++    assert!(rows.contains(&"~[x] Sharp colour".to_owned()));
++    assert!(rows.contains(&"# Locked by --sharp-colour".to_owned()));
++}
+--- a/crates/gliff-windows/src/window.rs
++++ b/crates/gliff-windows/src/window.rs
+@@ -1457,6 +1457,12 @@
+         {
+             return;
+         }
++        let connection = self.rules.connection(&machine);
++        if (matches!(command, MenuCommand::SharpColour(_)) && connection.sharp_lock.is_some())
++            || (matches!(command, MenuCommand::SendWinL(_)) && connection.send_win_l_lock.is_some())
++        {
++            return;
++        }
+         {
+             let mut book = self.files.config.choices().borrow_mut();
+             match command {
+--- a/README.md
++++ b/README.md
+@@ -375,6 +375,7 @@
+ | `--super-l-chord <CHORD>` | The chord that sends Super+L. Default `ctrl+alt+l`. |
+ | `--local-chords <LIST>` | Chords that stay on Windows while the keyboard is captured. Default `win+shift+s`; `none` keeps nothing. |
+ | `--side-buttons <upstream\|linux-mouse>` | Which codes the two thumb buttons send. Default `upstream`. |
++| `--sharp-colour` | Lock Sharp colour on for every machine, including reconnects; overrides saved machine choices. |
+ | `--no-clipboard` | Turn the clipboard off for every machine; it beats the tab menu's *Share clipboard*. |
+ | `--clipboard-history` | Let remote copies appear in Win+V history and cloud sync. |
+ | `--config-dir <DIR>` | Read settings from this folder instead of `%APPDATA%\gliff-windows\`. |
+@@ -403,7 +404,7 @@
+ for a Scale-only change. It is still offered when Show as, Max frame rate,
+ Sharp colour or GPU decode differs from the live session, and it reconnects
+ that tab in one click. A flag (`--headless`, `--output`, `--max-fps`,
+-`--no-clipboard`, `--super-l`) applies to every machine and beats the menu: the
++`--no-clipboard`, `--super-l`, `--sharp-colour`) applies to every machine and beats the menu: the
+ menu then shows the choice greyed, with the reason. There is no settings window
+ yet. See [docs/settings.md](docs/settings.md#connection-choices-for-one-machine).
+ 

@@ -27,9 +27,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private bool linked = true;
     private CancellationTokenSource? networkOperation;
     private LinkCredential? credential;
-    private Process? videoProcess;
-    public bool CanOpenVideo => IsLive && linked && credential is not null && videoProcess is null && CanProbe;
-    public bool VideoOpen => videoProcess is not null;
+    private VideoLauncher? videoSession;
+    public bool CanOpenVideo => IsLive && linked && credential is not null && videoSession is null && CanProbe;
+    public bool VideoOpen => videoSession is not null;
     public string VideoStatus { get; private set; } = "";
     private string? confirmedAddress;
     public string PairFingerprint { get; set; } = "";
@@ -145,18 +145,16 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         if (!CanOpenVideo || credential is null) return;
         try
         {
-            var process = VideoLauncher.Start(credential, fps);
-            videoProcess = process;
+            videoSession = VideoLauncher.Start(credential, fps, session =>
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (videoSession != session) return;
+                    videoSession = null;
+                    VideoStatus = session.Process.ExitCode == 0 ? "Video cerrado." : "El motor de video terminó con un error.";
+                    session.Process.Dispose();
+                    Notify();
+                }));
             VideoStatus = $"Escritorio remoto · {fps} FPS objetivo";
-            process.Exited += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-            {
-                if (videoProcess != process) return;
-                videoProcess = null;
-                VideoStatus = process.ExitCode == 0 ? "Video cerrado." : "El motor de video terminó con un error.";
-                process.Dispose();
-                Notify();
-            });
-            process.EnableRaisingEvents = true;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or Win32Exception or UnauthorizedAccessException)
         {
@@ -165,10 +163,25 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Notify();
     }
 
-    public void StopVideo()
+    public void StopVideo(bool waitForExit = false)
     {
-        if (videoProcess is not { } process) return;
-        try { if (!process.HasExited && !process.CloseMainWindow()) process.Kill(entireProcessTree: true); }
+        if (videoSession is not { } session) return;
+        var process = session.Process;
+        try
+        {
+            if (!process.HasExited && !process.CloseMainWindow()) process.Kill(entireProcessTree: true);
+            if (waitForExit)
+            {
+                if (!process.WaitForExit(5000))
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit();
+                }
+                session.Cleanup();
+                videoSession = null;
+                process.Dispose();
+            }
+        }
         catch (InvalidOperationException) { }
         catch (Win32Exception) { VideoStatus = "No se pudo cerrar el motor de video."; }
     }

@@ -15,7 +15,7 @@ public partial class MainWindow : Window
         this.preview = preview;
         InitializeComponent();
         DataContext = preview;
-        Closed += (_, _) => { preview.StopVideo(); preview.CancelNetwork(); };
+        Closed += (_, _) => { preview.StopVideo(waitForExit: true); preview.CancelNetwork(); };
         SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(RespectMonitorWorkArea);
         preview.ScreenChanged += (_, _) => SizeForScreen();
         SizeForScreen();

@@ -8,7 +8,8 @@ param(
     [ValidateSet(30,60)] [int] $FpsMode=60,
     [switch] $GameCheck,
     [string] $GameProcess = 'enshrouded',
-    [switch] $CaptureOverlay
+    [switch] $CaptureOverlay,
+    [switch] $ReviewChecks
 )
 
 # Run only on the idle native desktop, with an isolated authorized link.
@@ -27,6 +28,13 @@ public static class FocusT12 {
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref Point p);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+ [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu,uint item,System.Text.StringBuilder text,int max,uint flags);
+ [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu,int pos);
+ [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu,uint item,uint flags);
+ [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr hwnd,IntPtr menu,uint item,out Rect rect);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
@@ -39,6 +47,7 @@ public static class FocusT12 {
 $env:DOTNET_ROOT = $DotnetRoot
 $env:PO_LINK_VIDEO_CLIENT = $Renderer
 $env:PO_LINK_VIDEO_BRIDGE = $Bridge
+$env:PO_LINK_VIDEO_STATS_DIR = $Directory
 if (Get-Process gliff-windows -ErrorAction SilentlyContinue) { throw 'Existing renderer' }
 function Trace($phase) { Add-Content (Join-Path $Directory 'focus-trace.txt') $phase }
 function Wait-Until($test, [int]$seconds = 25) {
@@ -87,6 +96,45 @@ function Click {
     Start-Sleep -Milliseconds 60
     [FocusT12]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
 }
+function Open-TabMenu {
+    Point 60 ([int]($top/2))
+    [FocusT12]::mouse_event(8,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [FocusT12]::mouse_event(16,0,0,0,[UIntPtr]::Zero)
+    Wait-Until { $h=[FocusT12]::FindWindow('#32768',$null); if($h -ne [IntPtr]::Zero -and (Owner $h) -eq $video.Id){$h} }
+}
+function Native-Menu($popup) {
+    # MN_GETHMENU obtains the handle of an already visible standard Win32 popup.
+    $result=[UIntPtr]::Zero
+    if ([FocusT12]::SendMessageTimeout($popup,0x1e1,[UIntPtr]::Zero,[IntPtr]::Zero,2,1000,[ref]$result) -eq [IntPtr]::Zero -or $result -eq [UIntPtr]::Zero) { throw 'Native popup menu handle unavailable' }
+    [IntPtr]([long]$result.ToUInt64())
+}
+function Menu-Position([IntPtr]$menu,[string]$name) {
+    for($i=0;$i -lt [FocusT12]::GetMenuItemCount($menu);$i++) {
+        $text=New-Object System.Text.StringBuilder 512
+        [void][FocusT12]::GetMenuString($menu,[uint32]$i,$text,$text.Capacity,0x400)
+        if ($text.ToString() -eq $name) { return $i }
+    }
+    throw "Menu item unavailable: $name"
+}
+function Lock-Policy {
+    $path='Software\Microsoft\Windows\CurrentVersion\Policies\System'
+    $key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path)
+    try {
+        if ($key -and $key.GetValueNames() -contains 'DisableLockWorkstation') {
+            return @{ exists=$true; kind=$key.GetValueKind('DisableLockWorkstation').ToString(); value=$key.GetValue('DisableLockWorkstation') }
+        }
+        return @{ exists=$false }
+    } finally { if ($key) { $key.Dispose() } }
+}
+function Verify-LockPolicy($phase) {
+    if (!$ReviewChecks) { return }
+    $policy=Lock-Policy
+    if (($policy | ConvertTo-Json -Compress) -ne $initialPolicy) { throw "Windows lock policy changed: $phase" }
+    Save "lock-$phase" $policy
+}
+$initialPolicy=Lock-Policy | ConvertTo-Json -Compress
+Verify-LockPolicy 'before'
 $app=Start-Process (Join-Path $DotnetRoot 'dotnet.exe') -ArgumentList ('"'+$ClientDll+'"') -PassThru
 try {
     $before=@(Get-ChildItem $env:TEMP -Directory -Filter 'po-link-video-*' | ForEach-Object FullName)
@@ -101,7 +149,7 @@ try {
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $video=Wait-Until { Get-Process gliff-windows -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
     $candidate=Wait-Until { Get-ChildItem $env:TEMP -Directory -Filter 'po-link-video-*' | Where-Object { $_.FullName -notin $before } | Select-Object -First 1 }
-    $script:statsPath=Join-Path $candidate.FullName 'stats.json'
+    $script:statsPath=Join-Path $Directory ($candidate.Name + ".json")
     $state=Wait-Until { $s=Stats; if($s.input.geometry -and $s.sessions[0].stream.rtt_ms -ne $null){$s} }
     Save 'initial' $state
     $null=Wait-Until { Test-Path (Join-Path $Directory 'target.ready') } 90
@@ -133,11 +181,13 @@ try {
     try {
         $held=Wait-Until { $s=Stats; if($s.sessions[0].keys_down -gt 0 -and $s.sessions[0].buttons_down -gt 0){$s} }
         Save 'held' $held
+        Verify-LockPolicy 'held'
         Trace 'Alt+Tab to witness'
         Alt-Tab
         $null=Wait-Until { (Foreground) -eq $PID }
         $lost=Wait-Until { $s=Stats; if(!$s.input.grab -and !$s.sessions[0].keys_down -and !$s.sessions[0].buttons_down){$s} }
         Save 'lost' $lost
+        Verify-LockPolicy 'lost'
     } finally {
         Key 65 $true
         [FocusT12]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
@@ -158,6 +208,7 @@ try {
     Point $x $y; Click; Tap 67
     $state=Wait-Until { $s=Stats; if($s.input.grab -and !$s.sessions[0].keys_down -and !$s.sessions[0].buttons_down){$s} }
     Save 'returned' $state
+    Verify-LockPolicy 'returned'
     # The native strip uses right pad 6, gap 6, and two 28px buttons at 96 DPI.
     $px={param($n) [int][math]::Floor(($n*$state.window.dpi+48)/96)}
     $buttonWidth = & $px 28; $pad = & $px 6; $gap = & $px 6
@@ -210,10 +261,38 @@ try {
         $returned=Wait-Until { $s=Stats; if($s.input.grab){$s} } 20
         Save 'game-return' $returned
     }
+    if ($ReviewChecks) {
+        $prior=(Stats).sessions[0].id
+        $popup=Open-TabMenu
+        try {
+            $menu=Native-Menu $popup
+            $settings=[FocusT12]::GetSubMenu($menu,(Menu-Position $menu 'Connection settings'))
+            if ($settings -eq [IntPtr]::Zero) { throw 'Native settings submenu unavailable' }
+            $sharp=[FocusT12]::GetMenuState($settings,[uint32](Menu-Position $settings 'Sharp colour'),0x400)
+            $lock=[FocusT12]::GetMenuState($settings,[uint32](Menu-Position $settings 'Send Win+L to this machine'),0x400)
+            if ($sharp -eq [uint32]::MaxValue -or $lock -eq [uint32]::MaxValue -or !($sharp -band 3) -or !($lock -band 3) -or !($sharp -band 8) -or ($lock -band 8)) { throw 'Required native menu state is incorrect' }
+            Save 'locked-menu' @{ sharpFlags=$sharp; sendWinLFlags=$lock }
+            Verify-LockPolicy 'menu'
+            $rectMenu=[FocusT12+Rect]::new()
+            if(![FocusT12]::GetMenuItemRect($popup,$menu,[uint32](Menu-Position $menu 'Reconnect'),[ref]$rectMenu)) { throw 'Reconnect item geometry unavailable' }
+            [void][FocusT12]::SetCursorPos([int](($rectMenu.Left+$rectMenu.Right)/2),[int](($rectMenu.Top+$rectMenu.Bottom)/2))
+            Click
+        } finally {
+            if ([FocusT12]::FindWindow('#32768',$null) -ne [IntPtr]::Zero) { Tap 27 }
+        }
+        $reconnected=Wait-Until { $sample=Stats; if($sample.sessions[0].status -eq 'streaming' -and $sample.sessions[0].id -ne $prior -and $sample.sessions[0].frames -gt 30){$sample} } 30
+        Save 'reconnected' $reconnected
+        Verify-LockPolicy 'reconnected'
+    }
     [void]$video.CloseMainWindow()
     if (!$video.WaitForExit(10000)) { throw 'Renderer close failed' }
     $final=Stats
     Save 'final' $final
+    Verify-LockPolicy 'closed'
+    if ($ReviewChecks) {
+        $null=Wait-Until { !(Test-Path $candidate.FullName) }
+        Save 'cleanup' @{ removed=$true; finalStatsRetained=(Test-Path $script:statsPath) }
+    }
     if (!$final.complete -or $final.end -ne 'bye' -or $final.input.grab -or $final.sessions[0].keys_down -or $final.sessions[0].buttons_down) { throw 'Final input state or shutdown is not clean' }
     New-Item -ItemType File -Path (Join-Path $Directory 'focus.done') | Out-Null
 } catch {

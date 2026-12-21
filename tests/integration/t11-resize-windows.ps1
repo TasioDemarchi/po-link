@@ -48,6 +48,7 @@ public static class ResizeT11 {
 $env:DOTNET_ROOT = $DotnetRoot
 $env:PO_LINK_VIDEO_CLIENT = $Renderer
 $env:PO_LINK_VIDEO_BRIDGE = $Bridge
+$env:PO_LINK_VIDEO_STATS_DIR = $Directory
 if (Get-Process gliff-windows -ErrorAction SilentlyContinue) { throw 'Existing renderer' }
 function Wait-Until($test, [int] $seconds = 25) {
     $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
@@ -171,7 +172,7 @@ try {
         Click-Button "Escritorio $fps FPS"
         $video = Wait-Until { Get-Process gliff-windows -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
         $candidate = Wait-Until { Get-ChildItem $env:TEMP -Directory -Filter 'po-link-video-*' | Where-Object { $_.FullName -notin $before } | Select-Object -First 1 }
-        $script:stats = Join-Path $candidate.FullName 'stats.json'
+        $script:stats = Join-Path $Directory ($candidate.Name + ".json")
         $state = Wait-Until { $s = Read-Stats; if ($s.input.geometry -and $s.session.frames -gt 0) { $s } }
         $index = 0
         $sizes = @(@(1600,900),@(2980,1020),@(880,1220),@(1200,800),@(2980,1020),@(880,1220),@(1600,900))

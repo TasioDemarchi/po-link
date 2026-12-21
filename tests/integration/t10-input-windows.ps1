@@ -17,6 +17,7 @@ $dir = $Directory
 $env:DOTNET_ROOT = $DotnetRoot
 $env:PO_LINK_VIDEO_CLIENT = $Renderer
 $env:PO_LINK_VIDEO_BRIDGE = $Bridge
+$env:PO_LINK_VIDEO_STATS_DIR = $Directory
 $appDll = $ClientDll
 if (Get-Process gliff-windows -ErrorAction SilentlyContinue) {
     throw 'Close the existing Gliff test window before running the isolated validation.'
@@ -142,7 +143,7 @@ try {
         Start-Sleep -Milliseconds 200
         $video = Get-Process gliff-windows -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
         $candidate = Get-ChildItem $env:TEMP -Directory -Filter 'po-link-video-*' | Where-Object { $_.FullName -notin $before } | Sort-Object CreationTime -Descending | Select-Object -First 1
-        if ($candidate) { $stats = Join-Path $candidate.FullName 'stats.json' }
+        if ($candidate) { $stats = Join-Path $Directory ($candidate.Name + ".json") }
     } while ((!$video -or !$stats -or !(Test-Path $stats)) -and [DateTime]::UtcNow -lt $deadline)
     if (!$video -or !$stats -or !(Test-Path $stats)) { throw 'No native renderer' }
     Log "READY $($candidate.FullName)"

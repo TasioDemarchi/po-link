@@ -3,6 +3,16 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using PoLink.Windows.Network;
 
+if (Environment.GetEnvironmentVariable("PO_LINK_TEST_VIDEO_CHILD") is { } childMode)
+{
+    VideoReviewRegression.RunChild(args, childMode);
+    return;
+}
+if (args is ["--review-video-lifecycle"])
+{
+    await VideoReviewRegression.RunAsync();
+    return;
+}
 if (args is ["--hold-instance-lock"])
 {
     FileStream instance;
