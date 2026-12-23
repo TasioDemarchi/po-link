@@ -10,18 +10,28 @@ namespace PoLink.Windows;
 public partial class MainWindow : Window
 {
     private readonly PreviewViewModel preview;
+    private bool hiddenToTray;
+    private bool exitRequested;
     public MainWindow(PreviewViewModel preview)
     {
         this.preview = preview;
         InitializeComponent();
         DataContext = preview;
-        Closing += (_, e) => { if (!preview.TryCancelPairing()) e.Cancel = true; };
+        Closing += (_, e) =>
+        {
+            if (!preview.TryCancelPairing()) { e.Cancel = true; return; }
+            if (!exitRequested && preview.IsLive && (preview.ClipboardEnabled || preview.BackgroundStartup))
+            {
+                e.Cancel = true;
+                HideToTray();
+            }
+        };
         Closed += (_, _) => { preview.StopVideo(waitForExit: true); preview.CancelNetwork(); };
         SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(RespectMonitorWorkArea);
         preview.ScreenChanged += (_, _) => SizeForScreen();
         preview.PropertyChanged += (_, _) =>
         {
-            if (!preview.IsLive) return;
+            if (!preview.IsLive || hiddenToTray) return;
             if (preview.VideoWindowReady && IsVisible) Hide();
             else if (!preview.VideoWindowReady && !IsVisible && IsLoaded)
             {
@@ -30,6 +40,28 @@ public partial class MainWindow : Window
             }
         };
         SizeForScreen();
+    }
+
+    internal void HideToTray()
+    {
+        hiddenToTray = true;
+        Hide();
+    }
+
+    internal void ShowFromTray()
+    {
+        hiddenToTray = false;
+        if (preview.VideoWindowReady) return;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    internal void ExitFromTray()
+    {
+        exitRequested = true;
+        Close();
+        exitRequested = false;
     }
 
     private void SizeForScreen()

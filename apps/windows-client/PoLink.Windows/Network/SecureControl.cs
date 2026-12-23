@@ -142,6 +142,12 @@ internal static class SecureControl
         using var channel = await OpenChannelAsync(credential, request, expectedType, cancellationToken);
     }
 
+    public static Task<SslStream> OpenClipboardAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return OpenChannelAsync(credential, new { version = 1, type = "clipboard_open", client_token = credential.ClientToken }, "clipboard_opened", cancellationToken);
+    }
+
     public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken)
     {
         RequireUsableLink(credential);

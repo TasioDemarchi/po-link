@@ -33,6 +33,39 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool VideoWindowReady { get; private set; }
     private ClientPreferences preferences = new();
     private int videoFps = 60;
+    private bool clipboardEnabled;
+    public bool ClipboardEnabled
+    {
+        get => clipboardEnabled;
+        set
+        {
+            if (value == clipboardEnabled || !HasLink || CancellationPending) return;
+            clipboardEnabled = value;
+            SaveDevicePreferences();
+            Notify();
+        }
+    }
+    public string ClipboardStatus { get; private set; } = "Pausado";
+    internal LinkCredential? ClipboardCredential => IsLive && ClipboardEnabled && !approvalPairAttempt &&
+        credential is { CancellationPending: false } && (linked || networkOperation is null) ? credential : null;
+    internal void SetClipboardStatus(string status)
+    {
+        if (ClipboardStatus == status) return;
+        ClipboardStatus = status;
+        Notify();
+    }
+    public bool BackgroundStartup
+    {
+        get => IsLive && ClipboardStartup.IsEnabled;
+        set
+        {
+            if (IsPreview) return;
+            try { ClipboardStartup.SetEnabled(value); PreferencesStatus = ""; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { PreferencesStatus = "No se pudo cambiar el inicio en segundo plano."; }
+            Notify();
+        }
+    }
     public bool Fps30 { get => videoFps == 30; set { if (value) SetVideoFps(30); } }
     public bool Fps60 { get => videoFps == 60; set { if (value) SetVideoFps(60); } }
     public string PreferencesStatus { get; private set; } = "";
@@ -224,12 +257,13 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         deviceName = device.Name;
         DeviceNameInput = device.Name;
         videoFps = device.VideoFps;
+        clipboardEnabled = device.ClipboardSync;
     }
 
     private void SaveDevicePreferences()
     {
         if (IsPreview || credential is not { CancellationPending: false }) return;
-        preferences.Devices[credential.HostFingerprint.ToUpperInvariant()] = new DevicePreferences(DeviceName, videoFps);
+        preferences.Devices[credential.HostFingerprint.ToUpperInvariant()] = new DevicePreferences(DeviceName, videoFps, ClipboardEnabled);
         SavePreferences();
     }
 
@@ -376,9 +410,9 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         LoadDevicePreferences();
     }
 
-    public void StartLiveConnection()
+    public void StartLiveConnection(bool allowVideo = true)
     {
-        if (IsLive && credential is not null) _ = RunLinkActionAsync(false, openVideo: AutoConnect);
+        if (IsLive && credential is not null) _ = RunLinkActionAsync(false, openVideo: allowVideo && AutoConnect);
     }
 
     public bool TryCancelPairing(bool includeUncertain = false)
@@ -819,6 +853,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         StopVideo();
         LinkCredentialStore.Delete();
+        if (credential is { } old && preferences.Devices.TryGetValue(old.HostFingerprint, out var device) && device.ClipboardSync)
+        {
+            preferences.Devices[old.HostFingerprint] = device with { ClipboardSync = false };
+            SavePreferences();
+        }
         credential = null;
         LoadDevicePreferences();
         manualAddress = "";

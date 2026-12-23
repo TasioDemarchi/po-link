@@ -51,6 +51,11 @@ if ($Action -eq 'Uninstall') {
         if ($link.TargetPath -ne (Join-Path $app 'launch.cmd')) { throw 'Start menu shortcut was modified.' }
         Remove-Item -LiteralPath $shortcut
     }
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $launch = Join-Path $app 'launch.cmd'
+    $startup = '"' + $env:ComSpec + '" /d /c ""' + $launch + '" --background"'
+    $registered = (Get-ItemProperty -LiteralPath $runKey -Name 'po-link' -ErrorAction SilentlyContinue).'po-link'
+    if ($registered -eq $startup) { Remove-ItemProperty -LiteralPath $runKey -Name 'po-link' }
     Remove-Item -LiteralPath $app -Recurse
     Write-Output 'Removed application and shortcut. Existing preferences and DPAPI link retained.'
     return

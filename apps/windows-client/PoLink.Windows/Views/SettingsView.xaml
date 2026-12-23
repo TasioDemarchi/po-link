@@ -15,6 +15,12 @@
                     </Grid>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0"><TextBlock Text="Iniciar con Windows" Style="{StaticResource Title}"/><TextBlock Text="Mantener po-link en segundo plano al iniciar sesión" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding BackgroundStartup, Mode=TwoWay}" AutomationProperties.Name="Iniciar con Windows" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Overlay de sesión" Style="{StaticResource Title}"/><TextBlock Text="Indicador discreto y no interactivo sobre el escritorio remoto" Style="{StaticResource Caption}" Margin="0,4,0,12"/>
                         <UniformGrid Columns="3" AutomationProperties.Name="Preferencia de overlay">
@@ -40,6 +46,12 @@
                             <RadioButton Style="{StaticResource Segment}" Content="60 FPS" GroupName="VideoFps" IsChecked="{Binding Fps60}" Margin="4,0,0,0"/>
                         </UniformGrid>
                     </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0"><TextBlock Text="Portapapeles compartido" Style="{StaticResource Title}"/><TextBlock Text="{Binding ClipboardStatus}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ClipboardEnabled, Mode=TwoWay}" AutomationProperties.Name="Portapapeles compartido" VerticalAlignment="Center"/>
+                    </Grid>
                 </Border>
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}">
                     <StackPanel>

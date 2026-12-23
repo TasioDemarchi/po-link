@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace PoLink.Windows.Network;
 
-internal sealed record DevicePreferences(string Name = "Dispositivo", int VideoFps = 60)
+internal sealed record DevicePreferences(string Name = "Dispositivo", int VideoFps = 60, bool ClipboardSync = false)
 {
     public bool IsValid => (VideoFps is 30 or 60) && IsValidName(Name);
 
@@ -64,9 +64,10 @@ internal static class ClientPreferencesStore
                 RequireFields(root, ["version", "auto_connect", "overlay", "devices"]);
                 foreach (var entry in root.GetProperty("devices").EnumerateObject())
                 {
-                    RequireFields(entry.Value, ["name", "video_fps"]);
+                    var hasClipboard = entry.Value.TryGetProperty("clipboard_sync", out var clipboard);
+                    RequireFields(entry.Value, hasClipboard ? ["name", "video_fps", "clipboard_sync"] : ["name", "video_fps"]);
                     var device = new DevicePreferences(entry.Value.GetProperty("name").GetString() ?? "",
-                        entry.Value.GetProperty("video_fps").GetInt32());
+                        entry.Value.GetProperty("video_fps").GetInt32(), hasClipboard && clipboard.GetBoolean());
                     if (!preferences.Devices.TryAdd(entry.Name.ToUpperInvariant(), device))
                         throw new InvalidDataException("Dispositivo duplicado.");
                 }
@@ -98,10 +99,11 @@ internal static class ClientPreferencesStore
             version = 2,
             auto_connect = preferences.AutoConnect,
             overlay = preferences.Overlay,
-            devices = preferences.Devices.ToDictionary(entry => entry.Key, entry => new
+            devices = preferences.Devices.ToDictionary(entry => entry.Key, entry =>
             {
-                name = entry.Value.Name,
-                video_fps = entry.Value.VideoFps
+                var values = new Dictionary<string, object> { ["name"] = entry.Value.Name, ["video_fps"] = entry.Value.VideoFps };
+                if (entry.Value.ClipboardSync) values["clipboard_sync"] = true;
+                return values;
             })
         });
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);

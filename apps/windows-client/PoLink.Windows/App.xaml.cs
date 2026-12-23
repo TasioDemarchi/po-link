@@ -8,11 +8,19 @@ namespace PoLink.Windows;
 public partial class App : Application
 {
     private FileStream? instanceLock;
+    private ClipboardSync? clipboard;
+    private System.Windows.Forms.NotifyIcon? tray;
+    private System.Drawing.Icon? trayIcon;
+    private EventWaitHandle? activation;
+    private RegisteredWaitHandle? activationWait;
+    private static string ActivationName => @"Local\po-link-activate-" + System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.Length == 0)
+        var background = e.Args is ["--background"];
+        var live = e.Args.Length == 0 || background;
+        if (live)
         {
             try
             {
@@ -21,6 +29,13 @@ public partial class App : Application
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                if (!background && EventWaitHandle.TryOpenExisting(ActivationName, out var existing))
+                {
+                    using (existing) existing.Set();
+                    Shutdown();
+                    return;
+                }
+                if (background) { Shutdown(3); return; }
                 MessageBox.Show("No se pudo reservar el acceso exclusivo a po-link. Cerrá otra instancia si está abierta y reintentá.",
                     "po-link", MessageBoxButton.OK, MessageBoxImage.Warning);
                 Shutdown(3);
@@ -30,7 +45,7 @@ public partial class App : Application
         var preview = new PreviewViewModel();
         try
         {
-            if (e.Args.Length == 0) preview.EnableLive();
+            if (live) preview.EnableLive();
             else preview.ApplyArguments(e.Args);
         }
         catch (ArgumentException exception)
@@ -40,13 +55,54 @@ public partial class App : Application
             return;
         }
 
-        MainWindow = new MainWindow(preview);
-        MainWindow.Show();
-        preview.StartLiveConnection();
+        var window = new MainWindow(preview);
+        MainWindow = window;
+        if (live)
+        {
+            clipboard = new ClipboardSync(() => preview.ClipboardCredential, preview.SetClipboardStatus);
+            trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+            tray = new System.Windows.Forms.NotifyIcon { Icon = trayIcon, Text = "po-link", Visible = true };
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            var open = menu.Items.Add("Abrir po-link");
+            var toggle = menu.Items.Add("Portapapeles compartido");
+            var exit = menu.Items.Add("Salir");
+            open.Click += (_, _) => window.ShowFromTray();
+            toggle.Click += (_, _) => preview.ClipboardEnabled = !preview.ClipboardEnabled;
+            exit.Click += (_, _) => window.ExitFromTray();
+            tray.DoubleClick += (_, _) => window.ShowFromTray();
+            tray.ContextMenuStrip = menu;
+            activation = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationName);
+            activationWait = ThreadPool.RegisterWaitForSingleObject(activation,
+                (_, _) => Dispatcher.BeginInvoke(window.ShowFromTray), null, Timeout.Infinite, false);
+            void UpdateTray()
+            {
+                toggle.Text = preview.ClipboardEnabled ? "Pausar portapapeles" : "Activar portapapeles";
+                toggle.Enabled = preview.HasLink && !preview.CancellationPending;
+                tray.Text = $"po-link · {preview.ClipboardStatus}";
+                clipboard.Refresh();
+            }
+            preview.PropertyChanged += (_, _) => UpdateTray();
+            UpdateTray();
+        }
+        // Initialize the window handle before hiding; the dispatcher owns the
+        // clipboard and tray even when no visible window or renderer exists.
+        if (background) { window.ShowActivated = false; window.Show(); window.HideToTray(); window.ShowActivated = true; }
+        else window.Show();
+        preview.StartLiveConnection(allowVideo: !background);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        activationWait?.Unregister(null);
+        activation?.Dispose();
+        clipboard?.Dispose();
+        if (tray is not null)
+        {
+            tray.Visible = false;
+            tray.ContextMenuStrip?.Dispose();
+            tray.Dispose();
+        }
+        trayIcon?.Dispose();
         base.OnExit(e);
         instanceLock?.Dispose();
     }
