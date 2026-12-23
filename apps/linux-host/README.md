@@ -127,7 +127,7 @@ El plugin permite publicar u ocultar el equipo del descubrimiento UDP. La selecc
 
 ## Portapapeles compartido H6 (T21)
 
-El canal TLS separado admite texto UTF-8 y PNG mediante las herramientas `wl-copy` y `wl-paste` del paquete wl-clipboard instalado en Omarchy. El servicio lo mantiene deshabilitado por defecto. Para administrar el permiso del vínculo actual desde Omarchy:
+El widget de po-link en la barra de Omarchy permite activar o pausar el permiso. El canal TLS separado admite texto UTF-8 y PNG mediante las herramientas `wl-copy` y `wl-paste` del paquete wl-clipboard instalado en Omarchy. El servicio lo mantiene deshabilitado por defecto. Para administrar el permiso del vínculo actual desde Omarchy:
 
 ```bash
 host="$HOME/.local/lib/po-link/po-link-host"

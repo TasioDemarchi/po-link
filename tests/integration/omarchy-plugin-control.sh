@@ -21,6 +21,9 @@ cat > "$HOME/.local/lib/po-link/po-link-host" <<'MOCK'
 #!/usr/bin/env bash
 case "$4" in
   pair_status) printf '%s\n' "$MOCK_STATUS" ;;
+  clipboard_status) printf '%s\n' "$MOCK_STATUS" ;;
+  clipboard_enable) printf '{"version":1,"type":"clipboard_enabled"}\n' ;;
+  clipboard_disable) printf '{"version":1,"type":"clipboard_disabled"}\n' ;;
   pair_revoke) printf '{"version":1,"type":"revoked"}\n' ;;
   *) exit 2 ;;
 esac
@@ -48,5 +51,11 @@ MOCK_STATE=failed
 [[ $("$control" publication) == hidden ]]
 "$control" publish
 [[ $("$control" publication) == published ]]
+MOCK_STATUS='{"version":1,"type":"clipboard_status","enabled":true}'
+[[ $("$control" clipboard-status) == clipboard-on ]]
+MOCK_STATUS='{"version":1,"type":"clipboard_status","enabled":false}'
+[[ $("$control" clipboard-status) == clipboard-off ]]
+"$control" clipboard-enable
+"$control" clipboard-disable
 if "$control" 'start;echo injected'; then exit 1; fi
 printf 'PASS fixed actions, service/link statuses and markup-shaped output rejected\n'

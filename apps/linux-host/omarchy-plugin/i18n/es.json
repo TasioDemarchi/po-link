@@ -25,5 +25,9 @@
   "publish": "Publicar dispositivo",
   "hide": "Ocultar dispositivo",
   "waiting": "Esperando red",
-  "waitingDetail": "El servicio reintentará con las direcciones LAN configuradas."
+  "waitingDetail": "El servicio reintentará con las direcciones LAN configuradas.",
+  "clipboard-on": "Portapapeles compartido habilitado",
+  "clipboard-off": "Portapapeles compartido pausado",
+  "clipboardEnable": "Activar portapapeles",
+  "clipboardDisable": "Pausar portapapeles"
 }

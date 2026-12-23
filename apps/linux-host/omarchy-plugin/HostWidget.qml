@@ -15,6 +15,7 @@ BarWidget {
   readonly property bool opened: popupOpen
   property string hostState: "checking"
   property string publication: "checking"
+  property string clipboardState: "checking"
   property string confirmation: ""
   property bool actionFailed: false
   readonly property bool serviceActive: hostState === "ready" || hostState === "linked" || hostState === "unavailable" || hostState === "waiting"
@@ -34,9 +35,10 @@ BarWidget {
   function refresh() {
     if (!statusProcess.running && !actionProcess.running) statusProcess.running = true
     if (!publicationProcess.running && !actionProcess.running) publicationProcess.running = true
+    if (!clipboardProcess.running && !actionProcess.running && root.hostState === "linked") clipboardProcess.running = true
   }
   function runAction(action) {
-    if (actionProcess.running || ["start", "stop", "revoke", "publish", "hide"].indexOf(action) < 0) return
+    if (actionProcess.running || ["start", "stop", "revoke", "publish", "hide", "clipboard-enable", "clipboard-disable"].indexOf(action) < 0) return
     confirmation = ""
     actionFailed = false
     actionProcess.command = ["/usr/bin/bash", root.controlScript, action]
@@ -52,7 +54,11 @@ BarWidget {
     id: statusProcess
     command: ["/usr/bin/bash", root.controlScript, "status"]
     stdout: StdioCollector { id: statusOutput; waitForEnd: true }
-    onExited: function(code) { root.acceptStatus(statusOutput.text, code) }
+    onExited: function(code) {
+      root.acceptStatus(statusOutput.text, code)
+      if (root.hostState === "linked" && !clipboardProcess.running && !actionProcess.running) clipboardProcess.running = true
+      else if (root.hostState !== "linked") root.clipboardState = "checking"
+    }
   }
   Process {
     id: publicationProcess
@@ -61,6 +67,15 @@ BarWidget {
     onExited: function(code) {
       var value = String(publicationOutput.text).trim()
       root.publication = code === 0 && ["published", "hidden"].indexOf(value) >= 0 ? value : "checking"
+    }
+  }
+  Process {
+    id: clipboardProcess
+    command: ["/usr/bin/bash", root.controlScript, "clipboard-status"]
+    stdout: StdioCollector { id: clipboardOutput; waitForEnd: true }
+    onExited: function(code) {
+      var value = String(clipboardOutput.text).trim()
+      root.clipboardState = code === 0 && ["clipboard-on", "clipboard-off"].indexOf(value) >= 0 ? value : "checking"
     }
   }
   Process {
@@ -195,6 +210,24 @@ BarWidget {
           bordered: true
           text: strings.t(root.publication === "published" ? "hide" : "publish")
           onClicked: root.runAction(root.publication === "published" ? "hide" : "publish")
+        }
+        Text {
+          width: parent.width
+          visible: root.hostState === "linked"
+          text: strings.t(root.clipboardState)
+          textFormat: Text.PlainText
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+        Button {
+          width: parent.width
+          visible: root.hostState === "linked"
+          enabled: !root.actionBusy && root.clipboardState !== "checking"
+          bordered: true
+          text: strings.t(root.clipboardState === "clipboard-on" ? "clipboardDisable" : "clipboardEnable")
+          onClicked: root.runAction(root.clipboardState === "clipboard-on" ? "clipboard-disable" : "clipboard-enable")
         }
         Button {
           width: parent.width

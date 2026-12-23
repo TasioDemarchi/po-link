@@ -40,6 +40,7 @@ source=$(realpath -- "$4")
 [[ $lan =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+(,[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+)*$ && -x "$renderer" && -f "$source/LICENSE" && -f "$source/NOTICE" ]]
 [[ ! -e "$app" && ! -L "$app" && ! -e "$unit" && ! -L "$unit" && ! -e "$launcher" && ! -L "$launcher" ]] || { echo 'Installation exists; uninstall first.' >&2; exit 1; }
 [[ $(rustc --version) == 'rustc 1.100.1 '* ]]
+command -v wl-copy wl-paste >/dev/null
 systemctl --user is-active --quiet graphical-session.target
 (cd "$repo/apps/linux-host" && cargo build --offline --locked)
 install -d -m 755 "$(dirname "$app")" "$(dirname "$unit")" "$(dirname "$launcher")"

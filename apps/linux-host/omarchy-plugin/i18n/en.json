@@ -25,5 +25,9 @@
   "publish": "Publish device",
   "hide": "Hide device",
   "waiting": "Waiting for network",
-  "waitingDetail": "The service will retry the configured LAN addresses."
+  "waitingDetail": "The service will retry the configured LAN addresses.",
+  "clipboard-on": "Shared clipboard enabled",
+  "clipboard-off": "Shared clipboard paused",
+  "clipboardEnable": "Enable shared clipboard",
+  "clipboardDisable": "Pause shared clipboard"
 }

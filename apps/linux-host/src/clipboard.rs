@@ -97,6 +97,9 @@ fn read_selection() -> io::Result<Option<Item>> {
         return Ok(None);
     }
     let offer = |mime: &str| types.lines().any(|line| line == mime);
+    if offer("text/uri-list") || offer("x-special/gnome-copied-files") {
+        return Ok(None);
+    }
     let (kind, mime) = if offer(MIME_PNG) {
         (2, MIME_PNG)
     } else if offer(MIME_TEXT) {

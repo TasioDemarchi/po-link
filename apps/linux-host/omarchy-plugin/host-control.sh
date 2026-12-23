@@ -35,6 +35,13 @@ case "${1:-}" in
         elif [[ ! -e "$hidden" && ! -L "$hidden" ]]; then
             (umask 077; set -C; : > "$hidden")
         fi ;;
+    clipboard-status)
+        response=$(timeout 6s "$host" --socket "$socket" --local clipboard_status 2>/dev/null)
+        jq -er 'if .version == 1 and .type == "clipboard_status" and (.enabled | type) == "boolean" then if .enabled then "clipboard-on" else "clipboard-off" end else error("invalid status") end' <<<"$response" ;;
+    clipboard-enable|clipboard-disable)
+        command=${1//-/_}
+        response=$(timeout 10s "$host" --socket "$socket" --local "$command" 2>/dev/null)
+        jq -e --arg expected "${command}d" '.version == 1 and .type == $expected' <<<"$response" >/dev/null 2>&1 ;;
     start|stop)
         timeout 75s systemctl --user "$1" "$unit" >/dev/null 2>&1 ;;
     revoke)
