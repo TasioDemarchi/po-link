@@ -118,3 +118,23 @@ Antes de iniciar el motor interactivo el host arma `po-link-recovery.service`, u
 ### Plugin de barra Omarchy
 
 El instalador Linux registra el widget local en `~/.config/omarchy/plugins/po-link.host` y lo añade a la sección derecha de la barra mediante `omarchy bar put`. Desde una instalación existente de po-link, `./scripts/install-omarchy-plugin.sh install` incorpora el panel sin reinstalar el host; `uninstall` retira solo el plugin administrado y su acceso directo. El panel consulta el estado local mientras está abierto, inicia/detiene el servicio de usuario y solicita confirmación antes de revocar un vínculo. La aprobación de solicitudes Windows continúa mediante la notificación local autenticada. El control usa exclusivamente la unidad y socket locales existentes, sin nuevos privilegios, puertos ni secretos. La interfaz sigue el idioma y tema de Omarchy (catálogos español/inglés).
+
+### T20 — cambios de red y publicación
+
+`--lan` admite una lista de direcciones IPv4 privadas con prefijo separadas por comas, en orden de preferencia, por ejemplo `192.168.68.59/22,192.168.68.58/22`. Se elige una dirección configurada que esté asignada a una interfaz operativa y se conserva mientras esté disponible. Si desaparece, el host finaliza la sesión y systemd reintenta tras tres segundos, seleccionando una alternativa disponible. La recuperación independiente H4 sigue verificándose antes de abrir una nueva sesión. Las reglas UFW de cada interfaz se autorizan aparte.
+
+El plugin permite publicar u ocultar el equipo del descubrimiento UDP. La selección se conserva mediante el marcador local `discovery-hidden` en el directorio de estado privado. Ocultarlo no detiene el servicio ni revoca la credencial; la dirección manual y TLS siguen accesibles.
+
+## Portapapeles compartido H6 (T21)
+
+El canal TLS separado admite texto UTF-8 y PNG mediante las herramientas `wl-copy` y `wl-paste` del paquete wl-clipboard instalado en Omarchy. El servicio lo mantiene deshabilitado por defecto. Para administrar el permiso del vínculo actual desde Omarchy:
+
+```bash
+host="$HOME/.local/lib/po-link/po-link-host"
+socket="$XDG_RUNTIME_DIR/po-link/control.sock"
+"$host" --socket "$socket" --local clipboard_status
+"$host" --socket "$socket" --local clipboard_enable
+"$host" --socket "$socket" --local clipboard_disable
+```
+
+Revocar el vínculo invalida el permiso, y un nuevo vínculo requiere habilitarlo otra vez. El canal es independiente de video y comprueba el estado de bloqueo de Omarchy. Los contenidos se mantienen en memoria; el gestor local de portapapeles puede conservar los ítems según su configuración. [Contrato](../../protocol/v1/connection.md#portapapeles-h6) y [plan](../../docs/h6-portapapeles.md).

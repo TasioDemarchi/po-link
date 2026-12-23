@@ -1,0 +1,233 @@
+diff --git a/crates/gliff-windows/src/grab.rs b/crates/gliff-windows/src/grab.rs
+--- a/crates/gliff-windows/src/grab.rs
++++ b/crates/gliff-windows/src/grab.rs
+@@ -609,10 +609,7 @@
+ 
+     fn apply(&mut self, out: Output) {
+         match out.mode {
+-            HookMode::Off => {
+-                hook::set_mode(HookMode::Off);
+-                self.hook = None;
+-            }
++            HookMode::Off => hook::set_mode(HookMode::Off),
+             mode => {
+                 if self.hook.is_none() {
+                     self.install();
+@@ -620,13 +617,20 @@
+                 hook::set_mode(mode);
+             }
+         }
++        // Platform: stopping the keyboard hook can wait up to STOP_WAIT.
++        // Queue releases as soon as the hook gate is closed, before teardown.
++        if out.release == Release::All {
++            self.cmds.send(UiCmd::ReleaseInput);
++        }
++        if out.mode == HookMode::Off {
++            self.hook = None;
++        }
+         if out.mode == HookMode::Grab {
+             self.ime_off();
+         } else {
+             self.restore_ime();
+         }
+         if out.release == Release::All {
+-            self.cmds.send(UiCmd::ReleaseInput);
+             let released = crate::hook::release_at_grab_end();
+             self.counters.modifiers_released += released.len() as u32;
+             if !released.is_empty() {
+diff --git a/crates/gliff-windows/src/hook.rs b/crates/gliff-windows/src/hook.rs
+--- a/crates/gliff-windows/src/hook.rs
++++ b/crates/gliff-windows/src/hook.rs
+@@ -120,6 +120,13 @@
+ /// Sets the window a switch chord posts to.
+ pub fn set_switch_window(hwnd: HWND) {
+     SWITCH_WINDOW.store(hwnd.0 as isize, Ordering::Release);
++}
++
++/// Real foreground keyboard ownership, including the minimized state.
++/// The session worker also checks this before consuming queued input.
++pub fn renderer_owns_focus() -> bool {
++    let hwnd = HWND(SWITCH_WINDOW.load(Ordering::Acquire) as *mut core::ffi::c_void);
++    crate::grab::owns_focus(hwnd)
+ }
+ 
+ /// Replaces the release chord and the switch chords the hook watches for.
+@@ -694,8 +701,7 @@
+             return false;
+         }
+         if self.focus_only && gate.mode() != HookMode::Off {
+-            let hwnd = HWND(SWITCH_WINDOW.load(Ordering::Acquire) as *mut core::ffi::c_void);
+-            if !crate::grab::owns_focus(hwnd) {
++            if !renderer_owns_focus() {
+                 gate.request(HookMode::Off);
+                 let _ = self.cmds.send(UiCmd::ReleaseInput);
+                 crate::sync::lock(&LEDGER).take_remote_held();
+diff --git a/crates/gliff-windows/src/session/driver/tests.rs b/crates/gliff-windows/src/session/driver/tests.rs
+--- a/crates/gliff-windows/src/session/driver/tests.rs
++++ b/crates/gliff-windows/src/session/driver/tests.rs
+@@ -282,6 +282,7 @@
+         stderr_log: PathBuf::new(),
+         reason: None,
+         errors: Vec::new(),
++        strict_focus: false,
+         key_clock: None,
+         wheel_clock: None,
+         watch: Watch::default(),
+@@ -786,3 +787,49 @@
+         decode.stop();
+     });
+ }
++
++#[test]
++fn queued_input_is_released_without_foreground_and_control_still_passes() {
++    let key = RawKey {
++        vk: 0x41,
++        scan: 0x1e,
++        prefix: Prefix::None,
++        press: Press::Down,
++        time_ms: 10,
++        origin: Origin::Hook,
++        injected: false,
++    };
++    for input in [
++        UiCmd::Key(key),
++        UiCmd::Keys(Vec::new()),
++        click(Press::Down),
++        motion(1.0),
++        UiCmd::Tick(1),
++        UiCmd::ScrollEnd,
++    ] {
++        assert!(matches!(
++            super::suppress_unfocused_input(input, || false),
++            UiCmd::ReleaseInput
++        ));
++    }
++    assert!(matches!(
++        super::suppress_unfocused_input(UiCmd::Key(key), || true),
++        UiCmd::Key(_)
++    ));
++    assert!(matches!(
++        super::suppress_unfocused_input(UiCmd::Tick(42), || true),
++        UiCmd::Tick(42)
++    ));
++    assert!(matches!(
++        super::suppress_unfocused_input(UiCmd::ReleaseInput, || false),
++        UiCmd::ReleaseInput
++    ));
++    assert!(matches!(
++        super::suppress_unfocused_input(UiCmd::Minimized(true), || false),
++        UiCmd::Minimized(true)
++    ));
++    assert!(matches!(
++        super::suppress_unfocused_input(UiCmd::Bye, || false),
++        UiCmd::Bye
++    ));
++}
+diff --git a/crates/gliff-windows/src/session/driver.rs b/crates/gliff-windows/src/session/driver.rs
+--- a/crates/gliff-windows/src/session/driver.rs
++++ b/crates/gliff-windows/src/session/driver.rs
+@@ -673,6 +673,7 @@
+         stderr_log: stderr_log.clone(),
+         reason: None,
+         errors: Vec::new(),
++        strict_focus: std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive"),
+         key_clock: None,
+         wheel_clock: None,
+         watch: Watch::default(),
+@@ -813,6 +814,7 @@
+     /// The newest key's clocks, so the AltGr deadline can be checked in the
+     /// hook's clock without reading it.
+     key_clock: Option<KeyClock>,
++    strict_focus: bool,
+     /// When the newest wheel message arrived, for ending a smooth scroll.
+     wheel_clock: Option<WheelClock>,
+     /// Input the server has not answered with a picture, for resyncing a
+@@ -1050,6 +1052,11 @@
+     }
+ 
+     fn on_cmd(&mut self, cmd: UiCmd) {
++        let cmd = if self.strict_focus {
++            suppress_unfocused_input(cmd, crate::hook::renderer_owns_focus)
++        } else {
++            cmd
++        };
+         if let UiCmd::Key(key) = &cmd {
+             self.key_clock = Some(KeyClock {
+                 time_ms: key.time_ms,
+@@ -1225,6 +1232,26 @@
+                 }
+             }
+         }
++    }
++}
++
++/// A session can consume a queued command after its window deactivates.
++/// Recheck actual focus rather than sending that command; release any held
++/// input instead. ReleaseInput and video control always pass through.
++fn suppress_unfocused_input(cmd: UiCmd, focused: impl FnOnce() -> bool) -> UiCmd {
++    if matches!(
++        cmd,
++        UiCmd::Key(_)
++            | UiCmd::Keys(_)
++            | UiCmd::Pointer(_)
++            | UiCmd::Wheel { .. }
++            | UiCmd::ScrollEnd
++            | UiCmd::Tick(_)
++    ) && !focused()
++    {
++        UiCmd::ReleaseInput
++    } else {
++        cmd
+     }
+ }
+ 
+diff --git a/crates/gliff-windows/src/window_input.rs b/crates/gliff-windows/src/window_input.rs
+--- a/crates/gliff-windows/src/window_input.rs
++++ b/crates/gliff-windows/src/window_input.rs
+@@ -25,6 +25,8 @@
+ use windows::Win32::UI::WindowsAndMessaging::PBT_APMRESUMEAUTOMATIC;
+ use windows::Win32::UI::WindowsAndMessaging::PBT_APMRESUMESUSPEND;
+ use windows::Win32::UI::WindowsAndMessaging::PBT_APMSUSPEND;
++use windows::Win32::UI::WindowsAndMessaging::WM_ACTIVATE;
++use windows::Win32::UI::WindowsAndMessaging::WM_ACTIVATEAPP;
+ use windows::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED;
+ use windows::Win32::UI::WindowsAndMessaging::WM_CHAR;
+ use windows::Win32::UI::WindowsAndMessaging::WM_ENDSESSION;
+@@ -139,6 +141,11 @@
+     pub fn focus_lost(&mut self) {
+         self.grab.focus(Focus::Lost);
+         self.release_buttons();
++        // Platform: Windows can send duplicate deactivation messages.
++        // ReleaseInput is idempotent.
++        if self.grab.focus_only() {
++            self.send(UiCmd::ReleaseInput);
++        }
+     }
+ 
+     /// The release chord was pressed: the session has released the keys.
+@@ -192,6 +199,10 @@
+     ) -> Option<LRESULT> {
+         match msg {
+             WM_SETFOCUS => {
++                if self.grab.focus_only() && !crate::hook::renderer_owns_focus() {
++                    self.focus_lost();
++                    return Some(LRESULT(0));
++                }
+                 self.grab.focus(Focus::Gained);
+                 self.check_keymap(Reason::Focus);
+                 self.report_locks();
+@@ -200,6 +211,14 @@
+             WM_KILLFOCUS => {
+                 self.focus_lost();
+                 Some(LRESULT(0))
++            }
++            WM_ACTIVATEAPP if wparam.0 == 0 && self.grab.focus_only() => {
++                self.focus_lost();
++                None
++            }
++            WM_ACTIVATE if wparam.0 & 0xffff == 0 && self.grab.focus_only() => {
++                self.focus_lost();
++                None
+             }
+             // Platform: DefWindowProc must also see it to switch the system's layout state.
+             WM_INPUTLANGCHANGE => {

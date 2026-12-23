@@ -1,0 +1,95 @@
+--- a/crates/gliff-server/Cargo.toml
++++ b/crates/gliff-server/Cargo.toml
+@@ -24,5 +24,5 @@
+ hypr-input.workspace = true
+ hypr-ipc.workspace = true
+ hypr-wl.workspace = true
+-rustix.workspace = true
++rustix = { workspace = true, features = ["time"] }
+ dbus = "0.9"
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -660,6 +660,7 @@
+             ClientMsg::Bye => return Ok(ControlFlow::Break(())),
+             ClientMsg::FrameAck { frame_id, .. } => {
+                 let now = Instant::now();
++                tracing::debug!(target: "polink_diag", frame_id, "ack");
+                 self.link.on_ack(now, frame_id);
+                 if self.video_paused {
+                     if self.link.inflight_bytes() == 0 {
+@@ -1016,6 +1017,9 @@
+                     }
+                     tracing::info!(width = size.0, height = size.1, "mirrored output resized");
+                 }
++                tracing::debug!(target: "polink_diag", capture_seq = image.sequence,
++                    capture_ns = image.presentation_ns, damage_count = image.damage.len(),
++                    replaced = self.pending.is_some(), "capture received");
+                 self.pending = Some(image);
+                 self.capture_asked = false;
+                 self.blocked_noted = false;
+@@ -1125,6 +1129,7 @@
+         // frame replaces `pending` (latest wins), so the frame that finally
+         // goes out on a slow link is current, not as old as the stall.
+         if !self.capture_asked {
++            tracing::debug!(target: "polink_diag", "request sent");
+             self.capturer().request_frame().ok();
+             self.capture_asked = true;
+         }
+@@ -1392,6 +1397,14 @@
+         }
+         let (width, height) = self.stream;
+         let t0 = Instant::now();
++        let clock = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
++        let mono_ns = clock.tv_sec as u64 * 1_000_000_000 + clock.tv_nsec as u64;
++        let capture_age_us = if frame.presentation_ns > 0 && mono_ns >= frame.presentation_ns {
++            ((mono_ns - frame.presentation_ns) / 1000) as i64
++        } else {
++            -1
++        };
++        let pace_late_us = t0.saturating_duration_since(self.next_send_at).as_micros();
+         let key = std::mem::take(&mut self.want_keyframe)
+             || self.next_keyframe_at.is_some_and(|deadline| t0 >= deadline);
+         let encoded = match self.encoder.encode(frame, self.stream, key) {
+@@ -1438,6 +1451,12 @@
+             inflight_bytes = self.link.inflight_bytes(),
+             "queued frame"
+         );
++        tracing::debug!(target: "polink_diag", frame_id = self.frame_id,
++            capture_seq = frame.sequence, capture_ns = frame.presentation_ns,
++            capture_age_us, repeat = app_limited, key = encoded.keyframe,
++            bytes = encoded.main.len() + aux.len(), enc_us, pace_late_us,
++            fps_cmd = self.fps_cmd, fps_cap = self.fps_cap(),
++            inflight = self.link.inflight_bytes(), "frame encoded");
+         let total = encoded.main.len() + aux.len();
+         // A frame that neither waited on the byte cap nor fills the pipe is
+         // app-limited: its delivery rate reflects the content (a quiet
+--- a/crates/gliff-server/src/writer.rs
++++ b/crates/gliff-server/src/writer.rs
+@@ -108,6 +108,9 @@
+                     let begin = Instant::now();
+                     let result = framed.write_msg_with_payloads(&msg, &parts).await;
+                     let elapsed = begin.elapsed();
++                    if let ServerMsg::VideoFrame { frame_id, .. } = &msg {
++                        tracing::debug!(target: "polink_diag", frame_id, write_us = elapsed.as_micros(), "frame written");
++                    }
+                     tracing::debug!(
+                         write_ms = elapsed.as_secs_f64() * 1000.0,
+                         "output write completed"
+--- a/crates/hypr-capture/src/thread.rs
++++ b/crates/hypr-capture/src/thread.rs
+@@ -843,6 +843,7 @@
+         );
+         frame.damage_buffer(0, 0, w, h);
+         frame.capture();
++        tracing::debug!(target: "polink_diag", "capture requested");
+         tracing::debug!(slot = idx, "capture requested");
+         self.pending_damage.clear();
+         self.pending_presentation = 0;
+@@ -966,6 +967,7 @@
+                     transform: self.pending_transform,
+                     release: Some(self.cmd_tx.clone()),
+                 };
++                tracing::debug!(target: "polink_diag", capture_seq = captured.sequence, "capture ready");
+                 self.emit(CaptureEvent::Frame(captured));
+                 self.maybe_capture();
+             }

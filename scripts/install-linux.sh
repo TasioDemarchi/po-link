@@ -31,13 +31,13 @@ if [[ ${1:-} == uninstall && $# == 1 ]]; then
 fi
 
 if [[ ${1:-} != install || $# != 4 ]]; then
-    echo "Usage: $0 install IPv4/prefix /path/to/gliff-server /path/to/gliff-source | uninstall" >&2
+    echo "Usage: $0 install IPv4/prefix[,IPv4/prefix] /path/to/gliff-server /path/to/gliff-source | uninstall" >&2
     exit 2
 fi
 lan=$2
 renderer=$(realpath -- "$3")
 source=$(realpath -- "$4")
-[[ $lan =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ && -x "$renderer" && -f "$source/LICENSE" && -f "$source/NOTICE" ]]
+[[ $lan =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+(,[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+)*$ && -x "$renderer" && -f "$source/LICENSE" && -f "$source/NOTICE" ]]
 [[ ! -e "$app" && ! -L "$app" && ! -e "$unit" && ! -L "$unit" && ! -e "$launcher" && ! -L "$launcher" ]] || { echo 'Installation exists; uninstall first.' >&2; exit 1; }
 [[ $(rustc --version) == 'rustc 1.100.1 '* ]]
 systemctl --user is-active --quiet graphical-session.target

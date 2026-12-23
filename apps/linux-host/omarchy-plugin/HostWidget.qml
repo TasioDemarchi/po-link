@@ -14,9 +14,10 @@ BarWidget {
   property bool popupOpen: false
   readonly property bool opened: popupOpen
   property string hostState: "checking"
+  property string publication: "checking"
   property string confirmation: ""
   property bool actionFailed: false
-  readonly property bool serviceActive: hostState === "ready" || hostState === "linked" || hostState === "unavailable"
+  readonly property bool serviceActive: hostState === "ready" || hostState === "linked" || hostState === "unavailable" || hostState === "waiting"
   readonly property bool actionBusy: actionProcess.running
   readonly property bool canChangeService: !actionBusy && hostState !== "checking" && hostState !== "transition"
   readonly property string controlScript: decodeURIComponent(Qt.resolvedUrl("host-control.sh").toString().replace(/^file:\/\//, ""))
@@ -32,9 +33,10 @@ BarWidget {
   function close() { popupOpen = false; confirmation = "" }
   function refresh() {
     if (!statusProcess.running && !actionProcess.running) statusProcess.running = true
+    if (!publicationProcess.running && !actionProcess.running) publicationProcess.running = true
   }
   function runAction(action) {
-    if (actionProcess.running || ["start", "stop", "revoke"].indexOf(action) < 0) return
+    if (actionProcess.running || ["start", "stop", "revoke", "publish", "hide"].indexOf(action) < 0) return
     confirmation = ""
     actionFailed = false
     actionProcess.command = ["/usr/bin/bash", root.controlScript, action]
@@ -43,7 +45,7 @@ BarWidget {
   // Only accept a fixed vocabulary; process/network-derived text is never shown.
   function acceptStatus(value, code) {
     var normalized = String(value).trim()
-    hostState = code === 0 && ["ready", "linked", "stopped", "transition", "unavailable", "error"].indexOf(normalized) >= 0 ? normalized : "error"
+    hostState = code === 0 && ["ready", "linked", "stopped", "transition", "unavailable", "waiting", "error"].indexOf(normalized) >= 0 ? normalized : "error"
   }
 
   Process {
@@ -51,6 +53,15 @@ BarWidget {
     command: ["/usr/bin/bash", root.controlScript, "status"]
     stdout: StdioCollector { id: statusOutput; waitForEnd: true }
     onExited: function(code) { root.acceptStatus(statusOutput.text, code) }
+  }
+  Process {
+    id: publicationProcess
+    command: ["/usr/bin/bash", root.controlScript, "publication"]
+    stdout: StdioCollector { id: publicationOutput; waitForEnd: true }
+    onExited: function(code) {
+      var value = String(publicationOutput.text).trim()
+      root.publication = code === 0 && ["published", "hidden"].indexOf(value) >= 0 ? value : "checking"
+    }
   }
   Process {
     id: actionProcess
@@ -129,7 +140,7 @@ BarWidget {
             Rectangle {
               width: Style.space(7); height: width; radius: width / 2
               anchors.verticalCenter: parent.verticalCenter
-              color: root.serviceActive ? Commons.Color.accent : root.hostState === "error" ? Commons.Color.urgent : Commons.Color.muted
+              color: root.hostState === "ready" || root.hostState === "linked" ? Commons.Color.accent : root.hostState === "error" ? Commons.Color.urgent : Commons.Color.muted
             }
             Text {
               textFormat: Text.PlainText
@@ -145,7 +156,7 @@ BarWidget {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: root.hostState === "linked" ? strings.t("linkedDetail") : root.hostState === "ready" ? strings.t("readyDetail") : root.hostState === "stopped" ? strings.t("stoppedDetail") : root.hostState === "unavailable" ? strings.t("unavailableDetail") : root.hostState === "error" ? strings.t("errorDetail") : ""
+        text: root.hostState === "linked" ? strings.t("linkedDetail") : root.hostState === "ready" ? strings.t("readyDetail") : root.hostState === "stopped" ? strings.t("stoppedDetail") : root.hostState === "unavailable" ? strings.t("unavailableDetail") : root.hostState === "error" ? strings.t("errorDetail") : root.hostState === "waiting" ? strings.t("waitingDetail") : ""
         visible: text !== ""
         wrapMode: Text.WordWrap
         color: Commons.Color.popups.text
@@ -166,6 +177,24 @@ BarWidget {
             if (root.hostState === "linked") root.confirmation = "stop"
             else root.runAction(root.serviceActive ? "stop" : "start")
           }
+        }
+        Text {
+          width: parent.width
+          visible: root.hostState === "ready" || root.hostState === "linked"
+          text: strings.t(root.publication)
+          textFormat: Text.PlainText
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+        Button {
+          width: parent.width
+          visible: root.hostState === "ready" || root.hostState === "linked"
+          enabled: !root.actionBusy && root.publication !== "checking"
+          bordered: true
+          text: strings.t(root.publication === "published" ? "hide" : "publish")
+          onClicked: root.runAction(root.publication === "published" ? "hide" : "publish")
         }
         Button {
           width: parent.width

@@ -4,6 +4,8 @@ set -euo pipefail
 unit=po-link-host.service
 host="$HOME/.local/lib/po-link/po-link-host"
 socket="$XDG_RUNTIME_DIR/po-link/control.sock"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/po-link"
+hidden="$state_dir/discovery-hidden"
 
 case "${1:-}" in
     status)
@@ -17,9 +19,22 @@ case "${1:-}" in
                     printf 'unavailable\n'
                 fi ;;
             inactive) printf 'stopped\n' ;;
-            activating|deactivating|reloading) printf 'transition\n' ;;
+            activating)
+                substate=$(timeout 5s systemctl --user show "$unit" --property=SubState --value 2>/dev/null) || substate=
+                if [[ $substate == auto-restart ]]; then printf 'waiting\n'; else printf 'transition\n'; fi ;;
+            deactivating|reloading) printf 'transition\n' ;;
             *) printf 'error\n' ;;
         esac ;;
+    publication)
+        [[ -d "$state_dir" && ! -L "$state_dir" && -O "$state_dir" ]]
+        if [[ -e "$hidden" || -L "$hidden" ]]; then printf 'hidden\n'; else printf 'published\n'; fi ;;
+    publish|hide)
+        [[ -d "$state_dir" && ! -L "$state_dir" && -O "$state_dir" ]]
+        if [[ $1 == publish ]]; then
+            rm -f -- "$hidden"
+        elif [[ ! -e "$hidden" && ! -L "$hidden" ]]; then
+            (umask 077; set -C; : > "$hidden")
+        fi ;;
     start|stop)
         timeout 75s systemctl --user "$1" "$unit" >/dev/null 2>&1 ;;
     revoke)

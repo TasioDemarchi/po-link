@@ -6,8 +6,9 @@ fixture=$(mktemp -d)
 trap 'find "$fixture" -depth -type f -delete; find "$fixture" -depth -type d -empty -delete' EXIT
 export HOME="$fixture/home"
 export XDG_RUNTIME_DIR="$fixture/runtime"
+export XDG_STATE_HOME="$fixture/state"
 export PATH="$fixture/bin:$PATH"
-mkdir -p "$HOME/.local/lib/po-link" "$XDG_RUNTIME_DIR" "$fixture/bin"
+mkdir -p "$HOME/.local/lib/po-link" "$XDG_RUNTIME_DIR" "$fixture/bin" "$XDG_STATE_HOME/po-link"
 cat > "$fixture/bin/systemctl" <<'MOCK'
 #!/usr/bin/env bash
 case "$2" in
@@ -42,5 +43,10 @@ MOCK_STATE=failed
 "$control" stop
 [[ $(cat "$XDG_RUNTIME_DIR/action") == stop ]]
 "$control" revoke
+[[ $("$control" publication) == published ]]
+"$control" hide
+[[ $("$control" publication) == hidden ]]
+"$control" publish
+[[ $("$control" publication) == published ]]
 if "$control" 'start;echo injected'; then exit 1; fi
 printf 'PASS fixed actions, service/link statuses and markup-shaped output rejected\n'

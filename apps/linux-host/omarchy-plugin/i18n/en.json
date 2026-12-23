@@ -19,5 +19,11 @@
   "confirmStop": "Stop the service? Any active remote session will close.",
   "confirmRevoke": "Revoke the Windows link? A new authorization will be required.",
   "actionError": "Could not complete the action. Try again.",
-  "working": "Working…"
+  "working": "Working…",
+  "published": "Visible on the local network",
+  "hidden": "Hidden from discovery. Connecting by IP remains available.",
+  "publish": "Publish device",
+  "hide": "Hide device",
+  "waiting": "Waiting for network",
+  "waitingDetail": "The service will retry the configured LAN addresses."
 }

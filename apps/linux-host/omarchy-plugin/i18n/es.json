@@ -19,5 +19,11 @@
   "confirmStop": "¿Detener el servicio? Se cerrará cualquier sesión remota activa.",
   "confirmRevoke": "¿Revocar el vínculo con Windows? Será necesaria una nueva autorización.",
   "actionError": "No se pudo completar la acción. Reintentá.",
-  "working": "Procesando…"
+  "working": "Procesando…",
+  "published": "Visible en la red local",
+  "hidden": "Oculto del descubrimiento. La conexión por IP sigue disponible.",
+  "publish": "Publicar dispositivo",
+  "hide": "Ocultar dispositivo",
+  "waiting": "Esperando red",
+  "waitingDetail": "El servicio reintentará con las direcciones LAN configuradas."
 }

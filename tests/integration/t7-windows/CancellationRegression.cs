@@ -75,7 +75,7 @@ internal static class CancellationRegression
         {
             if (restarted.IsLinked)
                 throw new InvalidOperationException("REPRO P1: cancelled candidate authenticated on restart with AutoConnect enabled.");
-            Check(!restarted.CanOpenVideo && !restarted.CanStartPair && restarted.ConnectLabel == "Reintentar cancelación", "Pending cancellation was not retained and isolated.");
+            Check(!restarted.CanOpenVideo && !restarted.CanStartPair && !restarted.CanBrowseDevices && restarted.ConnectLabel == "Reintentar cancelación", "Pending cancellation was not retained and isolated.");
             Check(restarted.VideoStatus.Length == 0, "Automatic video was attempted.");
             var pending = LinkCredentialStore.Load() ?? throw new InvalidOperationException("Missing cleanup candidate.");
             await ExpectBlocked(() => SecureControl.AuthenticateAsync(pending, CancellationToken.None));
@@ -106,7 +106,7 @@ internal static class CancellationRegression
         Check(vm.AutoConnect, "AutoConnect must be enabled.");
         vm.StartLiveConnection();
         await UntilAsync(() => vm.CanProbe, "Offline cleanup did not settle.");
-        Check(!vm.IsLinked && !vm.CanOpenVideo && !vm.CanStartPair && vm.VideoStatus.Length == 0,
+        Check(!vm.IsLinked && !vm.CanOpenVideo && !vm.CanStartPair && !vm.CanBrowseDevices && vm.VideoStatus.Length == 0,
             "Fresh process exposed cancelled credential while cleanup was unavailable.");
         Check(LinkCredentialStore.Load() == pending, "Unconfirmed cleanup lost cancellation intent.");
         vm.CancelNetwork();

@@ -1,0 +1,36 @@
+# T20 — Cadencia, refresh visual y recuperación adaptativa
+
+Fecha 2026-12-21. Base `3eb338feb5661fac691ac53fb98bdd3233b1faad`, working tree con incidencias T20 anteriores. El usuario autorizó los tres cambios sucesivos, su validación individual y el cierre temporal de la conexión. El motor upstream Linux es Gliff v0.5.1 (`fc8cb3bf7e940ac8820ca16efb3735c150283061`), más parches T9–T15. Windows conserva el renderer T20 de foco. Omarchy Hyprland 0.57.2, Radeon 840M, Rust/Cargo 1.100.1, Windows RTX 5070 Ti. Pruebas Wi-Fi notebook hacia Windows Ethernet.
+
+## Incidencia y diseño
+
+El usuario observó líneas rojas y artefactos con el tiempo, resueltos en una prueba al reconectar, y FPS variables al escribir o sostenidamente bajos con ChatGPT Desktop. En el momento de la consulta había 23.971 cuadros recibidos, 0 errores de decode/drain y 0 solicitudes de keyframe. La captura bajo demanda y el overlay de cuadros presentados explicaban parte de la variación. El origen exacto de la corrupción visual todavía no está establecido.
+
+- [Refresh IDR](../apps/video-engine/patches/gliff-v0.5.1-t20-keyframe-refresh.patch): fuerza un cuadro independiente de referencias previas en ambos flujos cada 3 s de video activo, también cuando se agota el refinamiento estático, sujeto a capacidad de envío. Reprograma el plazo únicamente al emitir un keyframe y conserva las solicitudes explícitas, resize y reanudación. Precedentes: [FFmpeg VA-API](https://ffmpeg.org/ffmpeg-all.html#VAAPI-encoders), [Moonlight](https://github.com/moonlight-stream/moonlight-common-c/blob/master/src/VideoDepacketizer.c).
+- [Cadencia continua](../apps/video-engine/patches/gliff-v0.5.1-t20-constant-fps.patch): intercala el último buffer capturado si no hay uno nuevo, con el reloj de pacing y el límite actual; prioriza el cuadro nuevo y marca repeticiones como app-limited. Conserva la pausa negociada, regreso sin ráfagas, presupuesto de bytes en vuelo, resolución nativa y Dual420. Precedentes: [Parsec](https://support.parsec.app/hc/en-us/articles/32381443626516-All-Advanced-Configuration-Options), [Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2configuration.html#minimum_fps_target), [RustDesk](https://github.com/rustdesk/rustdesk/blob/master/src/server/video_service/static_refresh.rs).
+- [Recuperación rápida](../apps/video-engine/patches/gliff-v0.5.1-t20-fast-recovery.patch): acota el backoff de recuperación adaptativa interactiva a 12 s (antes 300 s) conservando el requisito de headroom y la respuesta a congestión. La estimación de encode permite alcanzar nuevamente el cap aun con una subida inferior al 15 % (p. ej. de 28 a 30 o 57 a 60).
+
+## Validación individual acumulativa
+
+Construcción desde un clon local limpio de upstream, aplicando parches T9, T10, T11, T13, T14, T15 y luego los tres T20 en orden. Tras cada cambio, `cargo fmt --all`, `cargo test --offline --locked --release -p gliff-server`, `cargo build --offline --locked --release -p gliff-server`. Replay independiente de todos los parches con `git apply --check` y `git apply`, `git diff --check` y `cmp` de ambos archivos modificados PASS. Tests y builds por etapa 50, 51 y 53 pruebas PASS; las nuevas regresiones cubren el plazo de refresco tras convergencia, pacing a 30/60 de cuadros estáticos y recuperación de cap después de oscilaciones repetidas. `cargo fmt --all --check` PASS final.
+
+Tras cierre normal de la sesión previa, se verificó recuperación independiente activa y se armó un temporizador separado de respaldo. Se utilizó un drop-in systemd de ejecución temporal por etapa para seleccionar el binario y habilitar las trazas, una conexión real del cliente WPF vinculado por TLS y un objetivo GTK sintético (texto y franjas de color, estático durante 12 s y después animado) visible en gliff-1, sin entradas en aplicaciones del usuario. Windows registró 26 muestras por etapa, ~1 s por muestra. FPS son presentaciones reales; medianas de muestras 4–10 y 16–25 de cada sesión. La pantalla de la primera etapa fue maximizada; las dos siguientes usaron fullscreen dentro del monitor virtual. No se comparan bitrates de la primera etapa con las siguientes como ensayo controlado por esa diferencia.
+
+| Etapa | Pruebas Rust | Resolución | Cap | FPS estático | FPS movimiento | IDR observados | Errores decode/drain |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 1 (IDR) | 50 | 1440×900 | 30 | 29,70 | 29,84 | 13 | 0/0 |
+| 2 (+cadencia) | 51 | 1440×900 | 30 | 29,98 | 30,03 | 10 | 0/0 |
+| 3 (+recuperación) | 53 | 1440×900 | 60 | 59,96 | 59,99 | 10 | 0/0 |
+
+- Etapa 1: los intervalos IDR fueron 3,033–3,039 s y ambas cargas H.264 no vacías. Cero descartes de presentación en la muestra.
+- Etapa 2: mínimo/máximo estático 29,82/30,07 FPS y movimiento 29,87/30,29 FPS. Mediana de bitrate estático 0,24 Mbps y movimiento 2,08 Mbps; RTT protocolo mediano 3,23/3,16 ms respectivamente.
+- Etapa 3: mínimo/máximo estático 59,48/60,39 FPS y movimiento 59,70/60,30 FPS. Mediana bitrate estático 0,33 Mbps y movimiento 4,25 Mbps; RTT protocolo mediano 3,21/3,88 ms. Trazas confirman Dual420 y cambio 30→60 ~0,21 s después de configuración inicial. El tiempo de decode p95 0,5 ms en las tres etapas. Sin descartes de presentación en la muestra.
+- En las tres conexiones se verificaron dimensiones stream/view idénticas, restauración de panel eDP-1 y watchdog inactivo. La preferencia temporal 60 FPS de Windows se restauró byte por byte (hash coincide con el respaldo). La prueba de congestión repetida se ejecutó en el simulador Rust, sin perturbar la red del usuario.
+
+La instalación habitual se actualizó únicamente en `gliff-server` (SHA-256 `145afc02a7510de05fa2abfcb69d9159cc968cdf4987e8ef2abbbbe380ad4a81`); respaldo anterior en `~/.local/state/po-link-t20-video-update.6brn9P`, manifiesto SHA-256 comprobado, identidad cifrada intacta y drop-in temporal retirado. Evidencia privada Linux `/tmp/po-link-t20-video-evidence` y logs `/tmp/po-link-t20-video-stage{1,2,3}-{test,build}.log`, Windows `D:\dev\po-link-t20-video-quality-evidence` (muestras JSONL, scripts y marcadores).
+
+La reproducción de artefactos progresivos y su desaparición por IDR individual sigue pendiente de uso sostenido, al igual que la recuperación de una congestión física real y las mediciones SPEC de latencia total y carga de juego. Las muestras prueban los mecanismos y la cadencia bajo la carga ensayada; no acreditan una solución definitiva a la causa de los artefactos ni garantizan 60 FPS en todos los tamaños o redes. T20 sigue en curso.
+
+## Comprobación final de instalación y pausa
+
+Con el motor definitivo instalado sin drop-in de prueba, nueva conexión WPF con la preferencia original de 30 FPS: 1440×900 nativo, mediana 29,99 FPS estático y 29,98 en movimiento, 824 cuadros y 0 errores de decodificación. Minimización real durante 4 s después de estabilizar la pausa: contador de cuadros 855→855, `video_paused=true`. Restauración: cap 30, 30,01 FPS. Cierre normal, panel eDP-1 2880×1800 escala 2 y watchdog inactivo. Preferencias Windows hash exacto frente al respaldo, identidad Linux intacta y manifiesto correcto. Se retiraron las tareas temporales Windows, el temporizador independiente y los procesos sintéticos; el cliente original se abrió desde su lanzador instalado y quedó listo para conectar. Sin commit/push.

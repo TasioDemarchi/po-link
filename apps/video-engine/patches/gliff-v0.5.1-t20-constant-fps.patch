@@ -1,0 +1,108 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -304,6 +304,7 @@
+         frame_id: 0,
+         want_keyframe: true,
+         next_keyframe_at: cfg.interactive.then(|| Instant::now() + KEYFRAME_EVERY),
++        repeat_static: cfg.interactive,
+         fps_cmd,
+         max_fps: cfg.max_fps,
+         strict_video: cfg.strict_video,
+@@ -572,6 +573,8 @@
+     want_keyframe: bool,
+     /// Periodic decoder refresh for interactive sessions, also on a still screen.
+     next_keyframe_at: Option<Instant>,
++    /// Keep the interactive stream paced even when capture reports no damage.
++    repeat_static: bool,
+     /// The one commanded cadence: the pace timer and the encoder's
+     /// programmed frame rate both use it.
+     fps_cmd: u32,
+@@ -621,7 +624,11 @@
+     refines: u8,
+     next_refine_at: Instant,
+     next_keyframe_at: Option<Instant>,
++    repeat_at: Option<Instant>,
+ ) -> Option<Instant> {
++    if repeat_at.is_some() {
++        return repeat_at;
++    }
+     let refinement = (refines < MAX_REFINES).then_some(next_refine_at);
+     refinement.into_iter().chain(next_keyframe_at).min()
+ }
+@@ -1082,19 +1089,21 @@
+             {
+                 if let Some(frame) = self.last_frame.take() {
+                     if self.matches_output(&frame) {
+-                        // Re-encode the same buffer (import-cache hit) so a
+-                        // frame that arrived soft under a low budget
+-                        // converges to sharp while nothing changes on screen.
++                        // Re-encode the retained capture without delaying new
++                        // frames. Repeats are app-limited: static content must
++                        // not be mistaken for a reduction in link capacity.
+                         let Some(bytes) = self.encode_and_send(&frame, true)? else {
+                             return Ok(());
+                         };
+-                        self.refines = self.refines.saturating_add(1).min(MAX_REFINES);
++                        if self.refines < MAX_REFINES {
++                            self.refines += 1;
++                        }
+                         self.next_refine_at = now + REFINE_EVERY;
+                         if (bytes as f64) < self.refined_done_bytes() {
+                             // Converged: keep the frame for ladder steps,
+                             // stop spending link on it.
+                             self.refines = MAX_REFINES;
+-                        } else {
++                        } else if self.refines < MAX_REFINES {
+                             tracing::debug!(bytes, n = self.refines, "refined still frame");
+                         }
+                         self.last_frame = Some(frame);
+@@ -1148,7 +1157,12 @@
+     }
+ 
+     fn still_frame_deadline(&self) -> Option<Instant> {
+-        still_frame_deadline(self.refines, self.next_refine_at, self.next_keyframe_at)
++        still_frame_deadline(
++            self.refines,
++            self.next_refine_at,
++            self.next_keyframe_at,
++            self.repeat_static.then_some(self.next_send_at),
++        )
+     }
+ 
+     /// When the refinement or periodic refresh timer should next fire, bounded by the pace.
+@@ -2318,13 +2332,31 @@
+         let now = Instant::now();
+         let refine = now + REFINE_EVERY;
+         let refresh = now + KEYFRAME_EVERY;
+-        assert_eq!(still_frame_deadline(0, refine, Some(refresh)), Some(refine));
+         assert_eq!(
+-            still_frame_deadline(MAX_REFINES, refine, Some(refresh)),
++            still_frame_deadline(0, refine, Some(refresh), None),
++            Some(refine)
++        );
++        assert_eq!(
++            still_frame_deadline(MAX_REFINES, refine, Some(refresh), None),
+             Some(refresh)
+         );
+-        assert_eq!(still_frame_deadline(MAX_REFINES, refine, None), None);
+-        assert_eq!(still_frame_deadline(0, refresh, Some(refine)), Some(refine));
++        assert_eq!(still_frame_deadline(MAX_REFINES, refine, None, None), None);
++        assert_eq!(
++            still_frame_deadline(0, refresh, Some(refine), None),
++            Some(refine)
++        );
++    }
++
++    #[test]
++    fn continuous_static_frames_follow_pace_after_refinement() {
++        let now = Instant::now();
++        for fps in [30, 60] {
++            let slot = now + Duration::from_secs_f64(1.0 / fps as f64);
++            assert_eq!(
++                still_frame_deadline(MAX_REFINES, now, Some(now + KEYFRAME_EVERY), Some(slot)),
++                Some(slot)
++            );
++        }
+     }
+ 
+     #[test]

@@ -29,7 +29,7 @@ fn windows_cancellation_race_fixture() {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     let mut security = Security::bind(scope, state, false).unwrap();
     assert!(security.engine.is_none());
-    let lan = Lan::bind(scope).unwrap();
+    let lan = Lan::bind(scope, None).unwrap();
     let enrollment = security.enroll();
     assert_eq!(enrollment["type"], "pair_enrolled");
     let mut output = OpenOptions::new()

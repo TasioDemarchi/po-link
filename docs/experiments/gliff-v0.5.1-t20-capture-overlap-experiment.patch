@@ -1,0 +1,15 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -1088,6 +1088,12 @@
+             if let Some(frame) = self.pending.take() {
+                 // A frame captured before a resize took effect is stale.
+                 if self.matches_output(&frame) {
++                    // Diagnostic experiment: overlap the next capture with the current encode.
++                    if !self.capture_asked {
++                        tracing::debug!(target: "polink_diag", "request sent early");
++                        self.capturer().request_frame().ok();
++                        self.capture_asked = true;
++                    }
+                     if self.encode_and_send(&frame, false)?.is_none() {
+                         return Ok(());
+                     }

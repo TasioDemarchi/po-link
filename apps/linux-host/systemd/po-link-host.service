@@ -1,9 +1,12 @@
 [Unit]
 Description=po-link Linux host
 PartOf=graphical-session.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=exec
+Restart=on-failure
+RestartSec=3s
 EnvironmentFile=%h/.local/lib/po-link/host.env
 Environment=PO_LINK_VIDEO_ENGINE=%h/.local/lib/po-link/gliff-server
 ExecStart=%h/.local/lib/po-link/po-link-host --inhibit-lid --socket %t/po-link/control.sock --lan ${PO_LINK_LAN} --state-dir %S/po-link

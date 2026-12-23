@@ -1,0 +1,156 @@
+--- a/crates/gliff-server/src/session.rs
++++ b/crates/gliff-server/src/session.rs
+@@ -162,7 +162,11 @@
+             features: supported_features,
+         })
+         .await?;
+-    let ladder = Ladder::new(START_LEVEL);
++    let ladder = if cfg.interactive {
++        Ladder::interactive(START_LEVEL)
++    } else {
++        Ladder::new(START_LEVEL)
++    };
+     let start_fps = ladder.level().fps_cap.min(cfg.max_fps);
+     let fps_cmd = start_fps;
+     let on_gpu = matches!(video, VideoTier::Gpu(_));
+@@ -614,6 +618,12 @@
+         previous + interval
+     }
+ }
++/// Avoid small rate changes except when the interactive encoder can reach its cap again.
++fn fps_rate_update_due(before: u32, candidate: u32, cap: u32, interactive: bool) -> bool {
++    let moved = before.abs_diff(candidate) as f64 / before.max(1) as f64;
++    moved > 0.15 || (interactive && candidate > before && candidate == cap)
++}
++
+ /// Still-picture refinement: at most this many re-encodes of an unchanged
+ /// frame, at least this far apart.
+ const MAX_REFINES: u8 = 8;
+@@ -1294,7 +1304,7 @@
+     }
+ 
+     /// Fold one encode's duration into the sustainable-fps estimate and
+-    /// re-apply the rate when the commanded cadence moved by more than 15%.
++    /// re-apply the rate for a significant change or return to the interactive cap.
+     fn note_encode_time(&mut self, enc_us: f64) {
+         self.encode_us = if self.encode_us == 0.0 {
+             enc_us
+@@ -1303,8 +1313,7 @@
+         };
+         let before = self.fps_cmd;
+         self.update_fps_cmd();
+-        let moved = (self.fps_cmd as f64 - before as f64).abs() / before.max(1) as f64;
+-        if moved > 0.15 {
++        if fps_rate_update_due(before, self.fps_cmd, self.fps_cap(), self.repeat_static) {
+             self.apply_rate();
+         } else {
+             self.fps_cmd = before;
+@@ -2360,6 +2369,16 @@
+     }
+ 
+     #[test]
++    fn interactive_cadence_recovers_the_last_few_fps() {
++        assert!(fps_rate_update_due(28, 30, 30, true));
++        assert!(fps_rate_update_due(57, 60, 60, true));
++        assert!(!fps_rate_update_due(28, 30, 30, false));
++        assert!(!fps_rate_update_due(30, 28, 30, true));
++        assert!(fps_rate_update_due(30, 20, 30, true));
++        assert!(!fps_rate_update_due(30, 30, 30, true));
++    }
++
++    #[test]
+     fn phase_pacing_keeps_phase_and_restarts_after_stall() {
+         let start = Instant::now();
+         let interval = Duration::from_millis(16);
+--- a/crates/gliff-server/src/rate.rs
++++ b/crates/gliff-server/src/rate.rs
+@@ -367,6 +367,7 @@
+ pub struct Ladder {
+     index: usize,
+     hold_up: Duration,
++    max_hold_up: Duration,
+     below_since: Option<Instant>,
+     last_change: Option<Instant>,
+     last_step_up: Option<Instant>,
+@@ -375,6 +376,7 @@
+ const HOLD_DOWN: Duration = Duration::from_secs(2);
+ const HOLD_UP: Duration = Duration::from_secs(4);
+ const MAX_HOLD_UP: Duration = Duration::from_secs(300);
++const INTERACTIVE_MAX_HOLD_UP: Duration = Duration::from_secs(12);
+ const DOWN_FLOOR_MULT: f64 = 0.9;
+ 
+ impl Ladder {
+@@ -382,12 +384,21 @@
+         Self {
+             index: start.min(LEVELS.len() - 1),
+             hold_up: HOLD_UP,
++            max_hold_up: MAX_HOLD_UP,
+             below_since: None,
+             last_change: None,
+             last_step_up: None,
+         }
+     }
+ 
++    /// Desktop interaction needs frequent recovery probes after a transient drop.
++    pub fn interactive(start: usize) -> Self {
++        Self {
++            max_hold_up: INTERACTIVE_MAX_HOLD_UP,
++            ..Self::new(start)
++        }
++    }
++
+     pub fn level(&self) -> &'static Level {
+         &LEVELS[self.index]
+     }
+@@ -486,7 +497,7 @@
+                     .last_step_up
+                     .is_some_and(|t| now.duration_since(t) <= 2 * self.hold_up)
+                 {
+-                    self.hold_up = (2 * self.hold_up).min(MAX_HOLD_UP);
++                    self.hold_up = (2 * self.hold_up).min(self.max_hold_up);
+                 }
+                 self.move_to(now, sel);
+                 return Some(sel);
+@@ -1199,6 +1210,42 @@
+     }
+ 
+     #[test]
++    fn interactive_recovers_within_bounded_hold_after_repeated_flaps() {
++        let pixels = 1920 * 1080;
++        let mut now = Instant::now();
++        let mut ladder = Ladder::interactive(5);
++        for _ in 0..5 {
++            now += ladder.hold_up;
++            let mut good = LinkEstimator::new();
++            good.record_rate(now, 50e6, false);
++            assert_eq!(
++                ladder.consider(now, &good, false, false, pixels, true, false, 60),
++                Some(0)
++            );
++            now += Duration::from_millis(100);
++            let mut bad = LinkEstimator::new();
++            bad.record_rate(now, 0.3e6, false);
++            assert!(ladder
++                .consider(now, &bad, false, true, pixels, true, false, 60)
++                .is_some());
++            assert!(ladder.hold_up <= INTERACTIVE_MAX_HOLD_UP);
++        }
++        assert_eq!(ladder.hold_up, INTERACTIVE_MAX_HOLD_UP);
++        now += INTERACTIVE_MAX_HOLD_UP - Duration::from_millis(1);
++        let mut good = LinkEstimator::new();
++        good.record_rate(now, 50e6, false);
++        assert_eq!(
++            ladder.consider(now, &good, false, false, pixels, true, false, 60),
++            None
++        );
++        now += Duration::from_millis(1);
++        assert_eq!(
++            ladder.consider(now, &good, false, false, pixels, true, false, 60),
++            Some(0)
++        );
++    }
++
++    #[test]
+     fn a_tiny_fixed_cap_never_panics() {
+         // --bitrate below the computed floor, at construction and across a
+         // reconfigure to a large stream (where the floor rises).

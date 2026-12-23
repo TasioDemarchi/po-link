@@ -1,4 +1,4 @@
-use crate::{exchange, lan::LanAddress, protocol, video, IO_TIMEOUT, STOP};
+use crate::{clipboard, exchange, lan::LanAddress, protocol, video, IO_TIMEOUT, STOP};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -304,6 +304,7 @@ pub struct Security {
     scope: LanAddress,
     engine: Option<PathBuf>,
     video: Option<video::Session>,
+    clipboard: Option<clipboard::Session>,
     lid_policy: bool,
 }
 
@@ -344,6 +345,7 @@ impl Security {
             scope,
             engine,
             video: None,
+            clipboard: None,
             lid_policy,
         })
     }
@@ -375,6 +377,25 @@ impl Security {
                 json!({"version":1,"type":"pair_status","fingerprint":hex(&hash(&self.identity.certificate)),"linked":self.identity.client_digest.is_some()})
             }
             "pair_revoke" => self.revoke(),
+            "clipboard_status" => {
+                json!({"version":1,"type":"clipboard_status","enabled":self.clipboard_enabled()})
+            }
+            "clipboard_enable" => {
+                let Some(digest) = self.identity.client_digest else {
+                    return protocol::error("unauthorized");
+                };
+                match clipboard::enable(&self.store.directory, digest) {
+                    Ok(()) => json!({"version":1,"type":"clipboard_enabled"}),
+                    Err(_) => protocol::error("storage_error"),
+                }
+            }
+            "clipboard_disable" => {
+                self.clipboard.take();
+                match clipboard::disable(&self.store.directory) {
+                    Ok(()) => json!({"version":1,"type":"clipboard_disabled"}),
+                    Err(_) => protocol::error("storage_error"),
+                }
+            }
             _ => protocol::handle(data),
         }
     }
@@ -511,10 +532,15 @@ impl Security {
         Ok(())
     }
 
+    fn clipboard_enabled(&self) -> bool {
+        clipboard::enabled(&self.store.directory, self.identity.client_digest)
+    }
+
     fn revoke(&mut self) -> Value {
         match self.change_digest(None) {
             Ok(()) => {
                 self.video.take();
+                self.clipboard.take();
                 json!({"version":1,"type":"revoked"})
             }
             Err(_) => protocol::error("storage_error"),
@@ -551,6 +577,7 @@ impl Security {
                 | "revoke"
                 | "video_open"
                 | "interactive_open"
+                | "clipboard_open"
         ) {
             return protocol::error("unsupported_type");
         }
@@ -608,6 +635,18 @@ impl Security {
         }
         if request.kind == "revoke" {
             self.revoke()
+        } else if request.kind == "clipboard_open" {
+            if !self.clipboard_enabled() {
+                return protocol::error("clipboard_disabled");
+            }
+            if self
+                .clipboard
+                .as_ref()
+                .is_some_and(|session| !session.finished())
+            {
+                return protocol::error("clipboard_busy");
+            }
+            json!({"version":1,"type":"clipboard_opened"})
         } else if matches!(request.kind.as_str(), "video_open" | "interactive_open") {
             let interactive = request.kind == "interactive_open";
             let Some(fps @ (30 | 60)) = max_fps else {
@@ -678,7 +717,16 @@ impl Security {
         };
         let mut tls = StreamOwned::new(connection, wire);
         let mut engine = None;
-        exchange(&mut tls, |data| self.remote(data, &mut engine, peer))?;
+        let mut clipboard_opened = false;
+        exchange(&mut tls, |data| {
+            let response = self.remote(data, &mut engine, peer);
+            clipboard_opened = response["type"] == "clipboard_opened";
+            response
+        })?;
+        if clipboard_opened {
+            self.clipboard = Some(clipboard::Session::start(tls.conn, tls.sock.stream)?);
+            return Ok(());
+        }
         if let Some(engine) = engine {
             self.video = Some(engine.serve(tls.conn, tls.sock.stream));
             return Ok(());
@@ -724,7 +772,13 @@ impl Write for DeadlineStream {
 pub fn local_command(path: &Path, command: &str) -> io::Result<()> {
     if !matches!(
         command,
-        "pair_prepare" | "pair_status" | "pair_revoke" | "pair_enroll"
+        "pair_prepare"
+            | "pair_status"
+            | "pair_revoke"
+            | "pair_enroll"
+            | "clipboard_status"
+            | "clipboard_enable"
+            | "clipboard_disable"
     ) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -791,8 +845,58 @@ mod tests {
             scope: LanAddress::parse("192.168.1.1/24").unwrap(),
             engine: None,
             video: None,
+            clipboard: None,
             lid_policy: false,
         }
+    }
+
+    #[test]
+    fn clipboard_requires_link_and_local_consent() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut security = approval_server(directory.path().to_path_buf());
+        let token = [42; 32];
+        let request =
+            json!({"version":1,"type":"clipboard_open","client_token":hex(&token)}).to_string();
+        let peer = "192.168.1.2".parse().unwrap();
+        let mut engine = None;
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("unauthorized")
+        );
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_enable"}"#),
+            protocol::error("unauthorized")
+        );
+        security.change_digest(Some(hash(&token))).unwrap();
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_disabled")
+        );
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_enable"}"#)["type"],
+            "clipboard_enabled"
+        );
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer)["type"],
+            "clipboard_opened"
+        );
+        assert!(engine.is_none());
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_disable"}"#)["type"],
+            "clipboard_disabled"
+        );
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_disabled")
+        );
+        security.local(br#"{"version":1,"type":"clipboard_enable"}"#);
+        security.revoke();
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("unauthorized")
+        );
     }
 
     #[test]

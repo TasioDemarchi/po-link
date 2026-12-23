@@ -53,38 +53,44 @@
             </Grid>
         <Grid Visibility="{Binding IsLive, Converter={StaticResource BoolVisibility}}">
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <StackPanel>
-                <TextBlock Text="Buscar en la red local" Style="{StaticResource Heading}"/>
-                <TextBlock Text="{Binding LanStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,12"/>
-                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Discovery}">
-                    <ListBox ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" DisplayMemberPath="Description"
-                             Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Outline}" MaxHeight="100"/>
-                    <Button Content="Comprobar equipo" Command="{Binding PairAction}" CommandParameter="Request" IsEnabled="{Binding CanConfirmHost}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
-                    <Button Content="Vincular equipo" Command="{Binding PairAction}" CommandParameter="Authorize" IsEnabled="{Binding CanAuthorize}" Margin="0,8,0,0"/>
-                    <Button Content="¿No aparece? Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,8,0,0"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <TextBlock Text="Dispositivos disponibles" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="{Binding LanStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                    <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Discovery}">
+                        <ListBox ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" DisplayMemberPath="Description" AutomationProperties.Name="Dispositivos detectados"
+                                 Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Outline}" MaxHeight="100"/>
+                        <Button Content="Comprobar equipo" Command="{Binding PairAction}" CommandParameter="Request" IsEnabled="{Binding CanConfirmHost}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                        <Button Content="Vincular equipo" Command="{Binding PairAction}" CommandParameter="Authorize" IsEnabled="{Binding CanAuthorize}" Margin="0,8,0,0">
+                            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding HasLink}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Button.Style>
+                        </Button>
+                        <Button Content="Conectar vínculo guardado" Command="{Binding PairAction}" CommandParameter="ConnectLinked" IsEnabled="{Binding CanUseLinkedHost}" Visibility="{Binding HasLink, Converter={StaticResource BoolVisibility}}" Margin="0,8,0,0"/>
+                        <TextBlock Text="Se verificará que el equipo seleccionado corresponda a tu vínculo guardado." Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="{Binding HasLink, Converter={StaticResource BoolVisibility}}" Margin="0,6,0,0"/>
+                        <Button Content="¿No aparece? Ingresar IP manual" Style="{StaticResource LinkButton}" Command="{Binding PairAction}" CommandParameter="Manual" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Manual}">
+                        <TextBlock Text="Dirección IPv4 en LAN" Margin="0,0,0,4"/>
+                        <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Dirección IP en LAN"/>
+                        <Button Content="Buscar equipo" Command="{Binding PairAction}" CommandParameter="Search" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Authorization}">
+                        <TextBlock Text="Huella SHA-256 del host" Margin="0,0,0,4"/>
+                        <TextBox Text="{Binding PairFingerprint, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Huella SHA-256 del host" IsEnabled="{Binding CanProbe}"/>
+                        <TextBlock Text="Código de autorización local" Margin="0,8,0,4"/>
+                        <PasswordBox x:Name="PairCodeInput" Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" Padding="8" AutomationProperties.Name="Código de autorización local" PasswordChanged="OnPairCodeChanged" IsVisibleChanged="OnPairCodeVisibilityChanged" IsEnabled="{Binding CanProbe}"/>
+                        <Button Content="Autorizar vínculo" Command="{Binding PairAction}" CommandParameter="Pair" Click="OnAuthorizeClick" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Waiting}">
+                        <TextBlock Text="Esperando autorización en Omarchy" Style="{StaticResource Title}" Margin="0,8,0,8"/>
+                        <TextBlock Text="Aceptá la solicitud en la notebook para completar el vínculo." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                        <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Esperando autorización local"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Linked}">
+                        <Border Style="{StaticResource SuccessCard}"><TextBlock Text="Vínculo seguro establecido" Foreground="{StaticResource Success}" TextWrapping="Wrap"/></Border>
+                        <Button Content="Ir al inicio" Command="{Binding PairAction}" CommandParameter="Finish" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
+                    </StackPanel>
                 </StackPanel>
-                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Manual}">
-                    <TextBlock Text="Dirección IPv4 en LAN" Margin="0,0,0,4"/>
-                    <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Dirección IP en LAN"/>
-                    <Button Content="Buscar equipo" Command="{Binding PairAction}" CommandParameter="Search" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
-                </StackPanel>
-                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Authorization}">
-                    <TextBlock Text="Huella SHA-256 del host" Margin="0,0,0,4"/>
-                    <TextBox Text="{Binding PairFingerprint, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Huella SHA-256 del host" IsEnabled="{Binding CanProbe}"/>
-                    <TextBlock Text="Código de autorización local" Margin="0,8,0,4"/>
-                    <PasswordBox x:Name="PairCodeInput" Background="{StaticResource SurfaceLow}" Foreground="{StaticResource Text}" Padding="8" AutomationProperties.Name="Código de autorización local" PasswordChanged="OnPairCodeChanged" IsVisibleChanged="OnPairCodeVisibilityChanged" IsEnabled="{Binding CanProbe}"/>
-                    <Button Content="Autorizar vínculo" Command="{Binding PairAction}" CommandParameter="Pair" Click="OnAuthorizeClick" IsEnabled="{Binding CanProbe}" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
-                </StackPanel>
-                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Waiting}">
-                    <TextBlock Text="Esperando autorización en Omarchy" Style="{StaticResource Title}" Margin="0,8,0,8"/>
-                    <TextBlock Text="Aceptá la solicitud en la notebook para completar el vínculo." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-                    <ProgressBar IsIndeterminate="True" Margin="0,12,0,0" AutomationProperties.Name="Esperando autorización local"/>
-                </StackPanel>
-                <StackPanel Visibility="{Binding Pair, Converter={StaticResource StateVisibility}, ConverterParameter=Linked}">
-                    <Border Style="{StaticResource SuccessCard}"><TextBlock Text="Vínculo seguro establecido" Foreground="{StaticResource Success}" TextWrapping="Wrap"/></Border>
-                    <Button Content="Ir al inicio" Command="{Binding PairAction}" CommandParameter="Finish" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
-                </StackPanel>
-            </StackPanel>
+            </ScrollViewer>
             <Border Grid.Row="1" Style="{StaticResource SeparatorLine}" Padding="0,12,0,0">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Cancelar" Command="{Binding PairAction}" CommandParameter="Cancel" Margin="0,0,8,0"/>

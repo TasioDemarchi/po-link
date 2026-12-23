@@ -1,3 +1,4 @@
+mod clipboard;
 mod lan;
 mod power;
 mod protocol;
@@ -160,11 +161,15 @@ fn exchange(
 
 fn run(
     path: PathBuf,
-    lan_address: Option<lan::LanAddress>,
+    lan_addresses: Option<Vec<lan::LanAddress>>,
     state_dir: Option<PathBuf>,
     inhibit_lid: bool,
 ) -> io::Result<()> {
     install_signal_handlers()?;
+    let lan_address = lan_addresses
+        .as_deref()
+        .map(|configured| lan::LanAddress::select(configured, &lan::LanAddress::assigned()?))
+        .transpose()?;
     // Declare before session state so it survives ordered engine/workspace teardown.
     let lid_inhibitor = inhibit_lid
         .then(power::inhibit_lid)
@@ -178,7 +183,12 @@ fn run(
         recovery::wait_for_watchdog()?;
         recovery::recover_pending()?;
     }
-    let network = lan_address.map(lan::Lan::bind).transpose()?;
+    let discovery_hidden = state_dir
+        .as_ref()
+        .map(|directory| directory.join("discovery-hidden"));
+    let network = lan_address
+        .map(|scope| lan::Lan::bind(scope, discovery_hidden))
+        .transpose()?;
     let mut security = match (lan_address, state_dir) {
         (Some(scope), Some(directory)) => {
             Some(security::Security::bind(scope, directory, inhibit_lid)?)
@@ -186,7 +196,20 @@ fn run(
         _ => None,
     };
     println!("po-link-host ready (protocol v{})", protocol::VERSION);
+    let mut last_network_check = Instant::now();
     while !STOP.load(Ordering::Relaxed) {
+        if last_network_check.elapsed() >= Duration::from_secs(1) {
+            last_network_check = Instant::now();
+            if let Some(scope) = lan_address {
+                if !lan::LanAddress::assigned()?.contains(&scope) {
+                    // Dropping security tears down the active session before systemd retries.
+                    return Err(io::Error::new(
+                        io::ErrorKind::AddrNotAvailable,
+                        "Active LAN address lost",
+                    ));
+                }
+            }
+        }
         if let Some(network) = &network {
             network.poll()?;
         }
@@ -218,7 +241,7 @@ fn run_from_arguments() -> io::Result<()> {
     let invalid = || {
         io::Error::new(
         io::ErrorKind::InvalidInput,
-            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke|pair_enroll",
+            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix[,IPv4/prefix] [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke|pair_enroll|clipboard_status|clipboard_enable|clipboard_disable",
     )
     };
     let mut flag = args.next().ok_or_else(invalid)?;
@@ -244,7 +267,7 @@ fn run_from_arguments() -> io::Result<()> {
         }
         Some(flag) if flag == "--lan" => {
             let address = args.next().ok_or_else(invalid)?;
-            let scope = lan::LanAddress::parse(address.to_str().ok_or_else(invalid)?)?;
+            let scope = lan::LanAddress::parse_list(address.to_str().ok_or_else(invalid)?)?;
             let state = match args.next() {
                 None => None,
                 Some(flag) if flag == "--state-dir" => {

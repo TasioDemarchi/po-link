@@ -1,0 +1,206 @@
+--- a/crates/gliff-windows/src/lib.rs
++++ b/crates/gliff-windows/src/lib.rs
+@@ -32,6 +32,7 @@
+ pub mod cursor;
+ pub mod cursor_image;
+ pub mod decode;
++mod diagnostic_trace;
+ pub mod dpi;
+ pub mod e2e_clip;
+ pub mod e2e_keys;
+--- a/crates/gliff-windows/src/link.rs
++++ b/crates/gliff-windows/src/link.rs
+@@ -25,6 +25,13 @@
+ ) -> Result<Inbound, gliff_transport::Error> {
+     let msg = reader.read_msg::<ServerMsg>().await?;
+     let (main_len, aux_len) = payload_lens(&msg);
++    if let ServerMsg::VideoFrame { frame_id, .. } = &msg {
++        crate::diagnostic_trace::event(
++            "header",
++            *frame_id,
++            u64::from(main_len) + u64::from(aux_len),
++        );
++    }
+     // Upstream: `gliff_proto::frame::MAX_PAYLOAD` caps what the transport carries.
+     let limit = payload_limit(&msg);
+     if let Some(over) = [main_len, aux_len].into_iter().find(|&n| n > limit) {
+@@ -32,6 +39,13 @@
+     }
+     let main = read_payload(reader, main_len).await?;
+     let aux = read_payload(reader, aux_len).await?;
++    if let ServerMsg::VideoFrame { frame_id, .. } = &msg {
++        crate::diagnostic_trace::event(
++            "received",
++            *frame_id,
++            u64::from(main_len) + u64::from(aux_len),
++        );
++    }
+     Ok(Inbound { msg, main, aux })
+ }
+ 
+--- a/crates/gliff-windows/src/session/driver.rs
++++ b/crates/gliff-windows/src/session/driver.rs
+@@ -429,6 +429,7 @@
+                             aux,
+                         } => {
+                             let before = decoder.kind();
++                            crate::diagnostic_trace::event("decode_start", frame_id, 0);
+                             let t = Instant::now();
+                             let has_keyframe = |m: &[u8], a: &[u8]| {
+                                 h264::has_sps(m) && (a.is_empty() || h264::has_sps(a))
+@@ -468,6 +469,11 @@
+                                 decoder.decode(&main, &aux)
+                             };
+                             let decode_ms = (t.elapsed().as_secs_f64() * 1000.0) as f32;
++                            crate::diagnostic_trace::event(
++                                "decode_end",
++                                frame_id,
++                                (decode_ms * 1000.0) as u64,
++                            );
+                             DecodeDone::Decoded {
+                                 frame_id,
+                                 result,
+@@ -775,7 +781,17 @@
+     mut rx: mpsc::UnboundedReceiver<(ClientMsg, Bytes)>,
+ ) -> Result<(), gliff_transport::Error> {
+     while let Some((msg, payload)) = rx.recv().await {
++        let ack = match &msg {
++            ClientMsg::FrameAck { frame_id, .. } => Some(*frame_id),
++            _ => None,
++        };
++        if let Some(id) = ack {
++            crate::diagnostic_trace::event("ack_write_start", id, 0);
++        }
+         writer.write_msg_with_payloads(&msg, &[&payload]).await?;
++        if let Some(id) = ack {
++            crate::diagnostic_trace::event("ack_written", id, 0);
++        }
+     }
+     Ok(())
+ }
+@@ -971,6 +987,7 @@
+                 if let Some(window) = &mut self.decode_window {
+                     window.push(decode_ms);
+                 }
++                crate::diagnostic_trace::event("decode_done_received", frame_id, 0);
+                 let actions = self.core.decoded(Decoded {
+                     frame_id,
+                     result,
+@@ -1189,6 +1206,9 @@
+                     session_name(self.spec.log_tag)
+                 ));
+             }
++            if let ClientMsg::FrameAck { frame_id, .. } = &msg {
++                crate::diagnostic_trace::event("ack_queued", *frame_id, 0);
++            }
+             let _ = tx.send((msg, payload));
+         }
+     }
+@@ -1208,6 +1228,7 @@
+                     main,
+                     aux,
+                 } => {
++                    crate::diagnostic_trace::event("decode_queued", frame_id, 0);
+                     self.decode.send(DecodeReq::Decode {
+                         frame_id,
+                         main,
+--- a/crates/gliff-windows/src/frame_slot.rs
++++ b/crates/gliff-windows/src/frame_slot.rs
+@@ -26,7 +26,12 @@
+ 
+ impl FrameSlot {
+     pub fn put(&self, picture: Picture) -> Put {
++        let id = picture.frame_id;
+         let old = crate::sync::lock(&self.picture).replace(picture);
++        crate::diagnostic_trace::event("slot_put", id, 0);
++        if let Some(previous) = &old {
++            crate::diagnostic_trace::event("slot_replaced", previous.frame_id, id);
++        }
+         match old {
+             Some(_) => {
+                 self.dropped.fetch_add(1, Ordering::Relaxed);
+--- a/crates/gliff-windows/src/window.rs
++++ b/crates/gliff-windows/src/window.rs
+@@ -883,6 +883,7 @@
+         view.repeat = false;
+         let shown_view = picture.geometry.view;
+         let (viewport, filter) = placement(shown_view, client, dpi, top);
++        crate::diagnostic_trace::event("present_start", picture.frame_id, u64::from(repeat));
+         let outcome = match presenter.present(&picture.frame, viewport, filter) {
+             Ok(outcome) => outcome,
+             Err(e) => {
+@@ -890,6 +891,12 @@
+                 PresentOutcome::DeviceLost
+             }
+         };
++        let outcome_id = match outcome {
++            PresentOutcome::Shown => 1,
++            PresentOutcome::Occluded => 2,
++            PresentOutcome::DeviceLost => 3,
++        };
++        crate::diagnostic_trace::event("present_end", picture.frame_id, outcome_id);
+         self.ready = false;
+         let now = Instant::now();
+         let ms = elapsed_ms(self.started, now);
+@@ -2077,8 +2084,9 @@
+                 }
+                 Some(LRESULT(0))
+             }
+-            WM_SYSCOMMAND if matches!(wparam.0 & 0xFFF0, 0x0020 | 0x0030 | 0x0040)
+-                && std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") =>
++            WM_SYSCOMMAND
++                if matches!(wparam.0 & 0xFFF0, 0x0020 | 0x0030 | 0x0040)
++                    && std::env::var("PO_LINK_SESSION_MODE").as_deref() == Ok("interactive") =>
+             {
+                 self.overlay = match wparam.0 & 0xFFF0 {
+                     0x0020 => crate::stream_stats::OverlayMode::Hidden,
+--- /dev/null
++++ b/crates/gliff-windows/src/diagnostic_trace.rs
+@@ -0,0 +1,47 @@
++//! Private, opt-in per-frame latency trace for the T20 diagnostic build.
++use std::fs::{File, OpenOptions};
++use std::io::{BufWriter, Write};
++use std::sync::{Mutex, OnceLock};
++use std::time::{Instant, SystemTime, UNIX_EPOCH};
++
++struct Trace {
++    writer: BufWriter<File>,
++    started: Instant,
++    events: u64,
++}
++static TRACE: OnceLock<Option<Mutex<Trace>>> = OnceLock::new();
++
++pub fn event(kind: &str, frame_id: u64, value: u64) {
++    let now = Instant::now();
++    let Some(trace) = TRACE.get_or_init(|| {
++        let path = std::env::var_os("PO_LINK_DIAG_TRACE")?;
++        let file = OpenOptions::new()
++            .create_new(true)
++            .write(true)
++            .open(path)
++            .ok()?;
++        Some(Mutex::new(Trace {
++            writer: BufWriter::new(file),
++            started: now,
++            events: 0,
++        }))
++    }) else {
++        return;
++    };
++    let Ok(mut trace) = trace.lock() else {
++        return;
++    };
++    let mono_us = now.saturating_duration_since(trace.started).as_micros();
++    let wall_us = SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .unwrap_or_default()
++        .as_micros();
++    let _ = writeln!(
++        trace.writer,
++        "{mono_us},{wall_us},{kind},{frame_id},{value}"
++    );
++    trace.events += 1;
++    if trace.events.is_multiple_of(64) {
++        let _ = trace.writer.flush();
++    }
++}

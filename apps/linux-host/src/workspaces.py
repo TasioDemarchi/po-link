@@ -3,6 +3,7 @@ import base64
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -195,6 +196,64 @@ def enter(baseline):
     wait_for(transferred, 'Workspace transfer not retained')
 
 
+def restored_state(name, expected, present, virtual):
+    if present == expected:
+        return expected
+
+    identity = re.escape(virtual.encode())
+    if name == 'workspaces':
+        record = rb'[0-9]+\t\t' + identity + rb'\n'
+        candidate = b''.join(line for line in present.splitlines(keepends=True)
+                             if not re.fullmatch(record, line))
+    elif name == 'workspaces-merged':
+        record = rb'[1-9][0-9]*\t[1-9][0-9]*\t' + identity + rb'\n'
+        candidate = b''.join(line for line in present.splitlines(keepends=True)
+                             if not re.fullmatch(record, line))
+    elif name == 'scaling':
+        # Omarchy appends an audit line for each scaling action. Only discard
+        # complete entries added for this temporary output after the snapshot.
+        record = (rb'at=[^\t\n]+\trequested=[^\t\n]+\tcurrent=[^\t\n]+'
+                  rb'\tnew=[^\t\n]+\tmonitor=' + identity +
+                  rb'\tpid=[0-9]+\tppid=[0-9]+\tparent=[^\t\n]*'
+                  rb'\tgppid=[0-9]*\tgrandparent=[^\t\n]*\n')
+        require(present.startswith(expected) and (not expected or expected.endswith(b'\n')),
+                'Original scaling history changed')
+        appended = present[len(expected):].splitlines(keepends=True)
+        require(all(re.fullmatch(record, line) for line in appended),
+                'Unrelated scaling history changed')
+        candidate = expected
+    else:
+        raise RuntimeError('Original configuration or monitor state changed')
+
+    require(candidate == expected, 'Unrelated monitor workspace state changed')
+    return candidate
+
+
+def restore_state_files(paths, baseline):
+    # Verify every file before replacing anything. Keep unrelated changes and
+    # leave the recovery snapshot pending if the contents cannot be attributed.
+    changes = []
+    for path in paths:
+        expected = base64.b64decode(baseline['files'][str(path)])
+        present = path.read_bytes()
+        candidate = restored_state(path.name, expected, present, baseline['virtual'])
+        if candidate != present:
+            changes.append((path, present, candidate))
+
+    for path, present, candidate in changes:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.po-link-', delete=False) as temporary:
+            temporary.write(candidate)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+            replacement = Path(temporary.name)
+        try:
+            replacement.chmod(path.stat().st_mode & 0o777)
+            require(path.read_bytes() == present, 'Monitor state changed during recovery')
+            os.replace(replacement, path)
+        finally:
+            replacement.unlink(missing_ok=True)
+
+
 def restore(baseline):
     panel = baseline['panel']
     original = baseline['mode']
@@ -229,27 +288,10 @@ def restore(baseline):
         ipc('output', 'remove', virtual)
     wait_for(lambda: virtual not in monitors(), 'Virtual output still present')
     time.sleep(0.5)
-    # Preserve unrelated edits. Omarchy may remember our temporary output.
+    # The physical panel and its workspaces are restored. Remove only
+    # records attributable to the temporary output, then verify the snapshot.
     paths = files()
-    for p in paths:
-        expected = base64.b64decode(baseline['files'][str(p)])
-        present = p.read_bytes()
-        if p == paths[2] and present != expected:
-            candidate = b''.join(line for line in present.splitlines(keepends=True)
-                                 if not line.endswith(b'\t\t' + virtual.encode() + b'\n'))
-            require(candidate == expected, 'Unrelated monitor workspace state changed')
-            # Replace atomically so an interrupted write cannot truncate Omarchy state.
-            with tempfile.NamedTemporaryFile(dir=p.parent, prefix='.po-link-', delete=False) as temporary:
-                temporary.write(candidate)
-                replacement = Path(temporary.name)
-            try:
-                replacement.chmod(p.stat().st_mode & 0o777)
-                require(p.read_bytes() == present, 'Monitor workspace state changed during recovery')
-                os.replace(replacement, p)
-            finally:
-                replacement.unlink(missing_ok=True)
-        else:
-            require(present == expected, 'Original configuration or monitor state changed')
+    restore_state_files(paths, baseline)
     ipc('reload', 'config-only')
     time.sleep(0.5)
     require(physical() and virtual not in monitors(), 'Monitor state changed after reload')

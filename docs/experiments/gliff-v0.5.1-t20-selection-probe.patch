@@ -1,0 +1,62 @@
+diff --git i/crates/gliff-probe/src/main.rs w/crates/gliff-probe/src/main.rs
+index 0781d79..da1dbbd 100644
+--- i/crates/gliff-probe/src/main.rs
++++ w/crates/gliff-probe/src/main.rs
+@@ -1406,7 +1406,10 @@ fn roundtrip(
+         width,
+         height,
+         bitrate,
+-        framerate: 60,
++        framerate: std::env::var("POLINK_SELECTION_FPS")
++            .ok()
++            .and_then(|v| v.parse().ok())
++            .unwrap_or(60),
+         vbv_ms: EncoderSettings::DEFAULT_VBV_MS,
+     };
+     let decode = decode.unwrap_or(video);
+@@ -1445,8 +1448,15 @@ fn roundtrip(
+     let mut pending: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+     let start = std::time::Instant::now();
+     for i in 0..frames {
+-        let src = synthetic_bgra(w, h, i);
+-        let force = i == frames / 2;
++        let selected = (i % 120) >= 90 && (i % 120) < 100;
++        let src = if let Some(dir) = std::env::var_os("POLINK_SELECTION_DIR") {
++            let mut file = std::path::PathBuf::from(dir);
++            file.push(if selected { "1.bgra" } else { "0.bgra" });
++            std::fs::read(file)?
++        } else {
++            synthetic_bgra(w, h, i)
++        };
++        let force = i % 180 == 0;
+         if adapt && i == frames / 3 {
+             println!("  bitrate -> {}", bitrate / 4);
+             encoder.set_bitrate(bitrate / 4);
+@@ -1485,6 +1495,27 @@ fn roundtrip(
+         decoded += 1;
+         let reference = reference_for(&src, w, h, dual);
+         let p = psnr(&rgb_channels(&reference), &rgb_channels(&out));
++        if std::env::var_os("POLINK_SELECTION_DIR").is_some() {
++            let mut wrong = 0;
++            let mut purple = 0;
++            for y in 318..798 {
++                for x in 220..1370 {
++                    let k = (y * w + x) * 4;
++                    if (0..3).any(|c| out[k + c].abs_diff(src[k + c]) > 32) {
++                        wrong += 1;
++                    }
++                    if out[k] > 100 && out[k + 2] > 60 && out[k].saturating_sub(out[k + 1]) > 30 {
++                        purple += 1;
++                    }
++                }
++            }
++            println!(
++                "selection output {} wrong={} purple={}",
++                decoded - 1,
++                wrong,
++                purple
++            );
++        }
+         min_psnr = min_psnr.min(p);
+         if let Some(dir) = std::env::var_os("GLIFF_VK_DUMP") {
+             let dir = std::path::PathBuf::from(dir);

@@ -89,8 +89,8 @@
         </ScrollViewer>
         <Border Grid.Row="2" Style="{StaticResource SeparatorLine}" Padding="0,8,0,0" Margin="0,12,0,0">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Button Command="{Binding Navigate}" CommandParameter="Pair" IsEnabled="{Binding CanStartPair}" AutomationProperties.Name="Vincular dispositivo">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="+" Foreground="{StaticResource Primary}" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Vincular dispositivo" VerticalAlignment="Center"/></StackPanel>
+                <Button Command="{Binding Navigate}" CommandParameter="Pair" IsEnabled="{Binding CanBrowseDevices}" AutomationProperties.Name="{Binding BrowseDevicesLabel}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="+" Foreground="{StaticResource Primary}" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="{Binding BrowseDevicesLabel}" VerticalAlignment="Center"/></StackPanel>
                 </Button>
                 <TextBlock Grid.Column="1" Text="{Binding LanLabel}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </Grid>

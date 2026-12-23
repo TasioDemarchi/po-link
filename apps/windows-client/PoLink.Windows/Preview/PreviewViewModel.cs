@@ -59,6 +59,11 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public bool CanConfirmHost => CanProbe && SelectedHost is not null;
     public bool CanAuthorize => CanProbe && credential is null && SelectedHost?.Address.ToString() == confirmedAddress && confirmedAddress is not null;
     public bool CanStartPair => IsPreview || (credential is null && CanProbe);
+    public bool CanBrowseDevices => IsPreview || (CanProbe && !VideoOpen && !CancellationPending &&
+        (credential is null || !approvalPairAttempt || linked));
+    public string BrowseDevicesLabel => HasLink ? "Dispositivos disponibles" : "Vincular dispositivo";
+    public bool CanUseLinkedHost => IsLive && credential is { CancellationPending: false } &&
+        CanProbe && SelectedHost?.Address.ToString() == confirmedAddress && confirmedAddress is not null;
     public bool HasLink => IsPreview ? linked : credential is not null;
     public string LinkFingerprint => IsPreview ? FullFingerprint : credential?.HostFingerprint ?? "";
     public bool CanConfigure => IsPreview || (CanProbe && !VideoOpen);
@@ -126,7 +131,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public string OverlayModeDescription => $"{Viewport} · 60 Hz";
     public string TitleText => Screen switch
     {
-        PreviewScreen.Pair => "po-link · Vincular dispositivo",
+        PreviewScreen.Pair => "po-link · Dispositivos disponibles",
         PreviewScreen.Settings => "po-link · Configuración",
         PreviewScreen.DeviceSettings => $"po-link · {DeviceName}",
         PreviewScreen.Session => $"po-link · {DeviceName}",
@@ -465,6 +470,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     private void NavigateTo(PreviewScreen screen)
     {
         if (screen == PreviewScreen.DeviceSettings && !CanConfigureDevice) return;
+        if (IsLive && screen == PreviewScreen.Pair && !CanBrowseDevices) return;
         if (IsLive && Screen == PreviewScreen.Pair && Pair == PairState.Waiting && networkOperation is not null)
         {
             TryCancelPairing();
@@ -473,7 +479,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         timer.Stop();
         pendingTransition = null;
         CancelNetwork();
-        if (IsLive && (screen == PreviewScreen.Session || screen == PreviewScreen.Pair && credential is not null)) return;
+        if (IsLive && screen == PreviewScreen.Session) return;
         if (screen == PreviewScreen.Home)
         {
             Home = linked ? HomeState.Available : credential is not null ? HomeState.Unavailable : HomeState.Empty;
@@ -548,6 +554,14 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             return;
         }
         if (action == "Finish") { NavigateTo(PreviewScreen.Home); return; }
+        if (action == "ConnectLinked")
+        {
+            if (!CanUseLinkedHost) return;
+            var target = confirmedAddress;
+            NavigateTo(PreviewScreen.Home);
+            await RunLinkActionAsync(false, manualTarget: target, openVideo: true);
+            return;
+        }
         if (action == "Authorize" && CanAuthorize)
         {
             PairEnrollment? enrollment;
@@ -601,7 +615,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             {
                 var host = await LanDiscovery.ProbeAsync(action == "Search" ? Address : SelectedHost!.Address.ToString(), operation.Token);
                 if (networkOperation != operation) return;
-                Hosts = [host];
+                if (action == "Search") Hosts = [host];
+                else if (SelectedHost is { } selection) Hosts = Hosts.Select(item => item == selection ? host : item).ToArray();
                 SelectedHost = host;
                 Pair = PairState.Discovery;
                 confirmedAddress = host.Address.ToString();
@@ -661,6 +676,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             }
             if (networkOperation != operation) return;
             linked = true;
+            approvalPairAttempt = false;
             Pair = PairState.Linked;
             LanStatus = "Omarchy verificado y autorizado.";
             LinkStatus = "Vínculo verificado por TLS 1.3.";
@@ -748,7 +764,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
             if (revoke) await SecureControl.RevokeAsync(connected, operation.Token);
             if (networkOperation != operation) return;
             if (revoke) { ForgetLink(); LinkStatus = "Vínculo revocado."; NavigateTo(PreviewScreen.Home); }
-            else { linked = true; Home = HomeState.Available; LinkStatus = "Control autorizado por TLS 1.3."; connectionTimer.Start(); }
+            else { linked = true; approvalPairAttempt = false; Home = HomeState.Available; LinkStatus = "Control autorizado por TLS 1.3."; connectionTimer.Start(); }
         }
         catch (SecureControlException error) when (error.Unauthorized)
         {

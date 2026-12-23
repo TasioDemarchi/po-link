@@ -1,0 +1,65 @@
+diff --git i/crates/gliff-va/src/encoder.rs w/crates/gliff-va/src/encoder.rs
+index 0e1d085..73f8dbb 100644
+--- i/crates/gliff-va/src/encoder.rs
++++ w/crates/gliff-va/src/encoder.rs
+@@ -350,6 +350,12 @@ impl H264Encoder {
+         let mut rc: va::VAEncMiscParameterRateControl = unsafe { std::mem::zeroed() };
+         rc.bits_per_second = s.bitrate;
+         rc.target_percentage = 100;
++        if let Some(max_qp) = desktop_max_qp(&self.display.vendor, self.rate_control, s) {
++            rc.max_qp = max_qp;
++            if max_qp == 28 {
++                rc.initial_qp = PIC_INIT_QP as u32;
++            }
++        }
+         rc.window_size = s.vbv_ms;
+         // SAFETY: writing bitfields of a zeroed union member.
+         unsafe {
+@@ -548,6 +554,20 @@ fn pick_rate_control(display: &Display, caps: &Caps) -> u32 {
+     choice
+ }
+ 
++// On the verified Radeon 840M driver, unconstrained CBR can leave
++// selection changes visibly degraded across several predictive frames.
++// Keep the normal congestion response below 0.02 bits per pixel per frame.
++fn desktop_max_qp(vendor: &str, rate_control: u32, settings: &EncoderSettings) -> Option<u32> {
++    if !vendor.contains("radeonsi") || !vendor.contains("gfx1153") || rate_control != va::VA_RC_CBR
++    {
++        return None;
++    }
++    let adequate_budget = u64::from(settings.bitrate) * 50
++        >= u64::from(settings.width) * u64::from(settings.height) * u64::from(settings.framerate);
++    // Zero means ignored by VA-API. Explicitly lift the bound after a rate drop.
++    Some(if adequate_budget { 28 } else { 51 })
++}
++
+ fn use_i965_vbr(vendor: &str, supported: u32) -> bool {
+     vendor.contains("i965")
+         && vendor.to_ascii_lowercase().contains("haswell")
+@@ -558,6 +578,26 @@ fn use_i965_vbr(vendor: &str, supported: u32) -> bool {
+ mod driver_tests {
+     use super::*;
+ 
++    #[test]
++    fn quality_bound_is_limited_to_verified_driver_and_adequate_budget() {
++        let vendor = "Mesa Gallium (radeonsi, gfx1153)";
++        let mut settings = EncoderSettings {
++            width: 1690,
++            height: 1370,
++            bitrate: 3_000_000,
++            framerate: 60,
++            vbv_ms: 500,
++        };
++        assert_eq!(desktop_max_qp(vendor, va::VA_RC_CBR, &settings), Some(28));
++        assert_eq!(desktop_max_qp("Intel iHD", va::VA_RC_CBR, &settings), None);
++        assert_eq!(desktop_max_qp(vendor, va::VA_RC_VBR, &settings), None);
++        settings.bitrate = 500_000;
++        assert_eq!(desktop_max_qp(vendor, va::VA_RC_CBR, &settings), Some(51));
++        settings.bitrate = 1_500_000;
++        settings.framerate = 30;
++        assert_eq!(desktop_max_qp(vendor, va::VA_RC_CBR, &settings), Some(28));
++    }
++
+     #[test]
+     fn vbr_is_limited_to_the_verified_driver_and_generation() {
+         let supported = va::VA_RC_CBR | va::VA_RC_VBR;
