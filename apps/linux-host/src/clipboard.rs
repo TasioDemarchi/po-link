@@ -25,6 +25,18 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid clipboard frame")
 }
 
+fn png_pixel_count(bytes: &[u8]) -> io::Result<u64> {
+    if bytes.len() < 33 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR") {
+        return Err(invalid());
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    if width == 0 || height == 0 {
+        return Err(invalid());
+    }
+    Ok(u64::from(width) * u64::from(height))
+}
+
 impl Item {
     fn new(kind: u8, bytes: Vec<u8>) -> io::Result<Self> {
         if bytes.is_empty() || bytes.len() > MAX_BYTES {
@@ -32,13 +44,7 @@ impl Item {
         }
         match kind {
             1 if std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) => {}
-            2 if bytes.len() >= 33 && bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR") => {
-                let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-                let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-                if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
-                    return Err(invalid());
-                }
-            }
+            2 if png_pixel_count(&bytes)? <= MAX_PIXELS => {}
             _ => return Err(invalid()),
         }
         Ok(Self { kind, bytes })
@@ -80,58 +86,10 @@ fn write_frame(stream: &mut impl Write, item: Option<&Item>) -> io::Result<()> {
     stream.flush()
 }
 
+mod wayland;
+
 fn read_selection() -> io::Result<Option<Item>> {
-    let types = Command::new("/usr/bin/timeout")
-        .args(["2s", "/usr/bin/wl-paste", "--list-types"])
-        .stderr(Stdio::null())
-        .output()?;
-    if !types.status.success() {
-        return Ok(None);
-    }
-    let types = String::from_utf8_lossy(&types.stdout);
-    // wl-copy --sensitive and password managers can advertise this hint.
-    if types
-        .lines()
-        .any(|mime| mime.to_ascii_lowercase().contains("passwordmanagerhint"))
-    {
-        return Ok(None);
-    }
-    let offer = |mime: &str| types.lines().any(|line| line == mime);
-    if offer("text/uri-list") || offer("x-special/gnome-copied-files") {
-        return Ok(None);
-    }
-    let (kind, mime) = if offer(MIME_PNG) {
-        (2, MIME_PNG)
-    } else if offer(MIME_TEXT) {
-        (1, MIME_TEXT)
-    } else if offer("text/plain") {
-        (1, "text/plain")
-    } else if offer("UTF8_STRING") {
-        (1, "UTF8_STRING")
-    } else {
-        return Ok(None);
-    };
-    let mut child = Command::new("/usr/bin/timeout")
-        .args(["3s", "/usr/bin/wl-paste", "--no-newline", "--type", mime])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let mut bytes = Vec::new();
-    let result = child
-        .stdout
-        .take()
-        .unwrap()
-        .take((MAX_BYTES + 1) as u64)
-        .read_to_end(&mut bytes);
-    if result.is_err() || bytes.len() > MAX_BYTES {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    result?;
-    if !status.success() {
-        return Ok(None);
-    }
-    Ok(Item::new(kind, bytes).ok())
+    wayland::read_selection_at(None)
 }
 
 fn apply_selection(item: &Item) -> io::Result<()> {
@@ -153,25 +111,31 @@ fn apply_selection(item: &Item) -> io::Result<()> {
 /// The peer sends one frame per round. A concurrent Windows change takes
 /// precedence. Comparing the applied bytes with the next local selection
 /// prevents an echo and leaves unsupported selections untouched.
-fn synchronize(stream: &mut (impl Read + Write)) -> io::Result<()> {
-    if !crate::power::desktop_unlocked() {
+fn synchronize(
+    stream: &mut (impl Read + Write),
+    mut read_selection: impl FnMut() -> io::Result<Option<Item>>,
+    mut apply_selection: impl FnMut(&Item) -> io::Result<()>,
+    desktop_unlocked: impl Fn() -> bool,
+) -> io::Result<()> {
+    if !desktop_unlocked() {
         return Ok(());
     }
+    // Establish a reliable baseline before acknowledging readiness. A failed
+    // capture closes the channel; only an explicit empty/unsupported selection
+    // may use None as its baseline. The next connection starts afresh.
     let mut previous = read_selection()?;
-    // The initial empty response is a readiness barrier; neither old clipboard
-    // is sent automatically when the link opens.
     if read_frame(stream)?.is_some() {
         return Err(invalid());
     }
     write_frame(stream, None)?;
     loop {
         let received = read_frame(stream)?;
-        if !crate::power::desktop_unlocked() {
+        if !desktop_unlocked() {
             return Ok(());
         }
         let current = read_selection()?;
         if let Some(item) = received {
-            if !crate::power::desktop_unlocked() {
+            if !desktop_unlocked() {
                 return Ok(());
             }
             if current.as_ref() != Some(&item) {
@@ -185,7 +149,7 @@ fn synchronize(stream: &mut (impl Read + Write)) -> io::Result<()> {
             } else {
                 None
             };
-            if !crate::power::desktop_unlocked() {
+            if !desktop_unlocked() {
                 return Ok(());
             }
             write_frame(stream, outgoing)?;
@@ -208,7 +172,12 @@ impl Session {
             .name("clipboard".into())
             .spawn(move || {
                 let mut stream = StreamOwned::new(connection, socket);
-                let _ = synchronize(&mut stream);
+                let _ = synchronize(
+                    &mut stream,
+                    read_selection,
+                    apply_selection,
+                    crate::power::desktop_unlocked,
+                );
             })?;
         Ok(Self {
             socket: cancel,
@@ -257,6 +226,9 @@ pub fn disable(directory: &Path) -> io::Result<()> {
         result => result,
     }
 }
+
+#[cfg(test)]
+mod regression;
 
 #[cfg(test)]
 mod tests {
