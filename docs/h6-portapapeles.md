@@ -87,4 +87,25 @@ Regresión `clipboard::regression::oversized_local_png_keeps_channel_ready_for_i
 
 ## Cierre de revisión independiente (2026-12-23)
 
-El usuario confirmó la aprobación de la revisión independiente (APPROVED) del working tree sobre `c0e4fd47397c3bb7aad6cdd0c79d327145d3aeff`, con las tres correcciones P1 y sus regresiones. La confirmación se recibió por conversación, sin un informe final adicional. El [informe de la primera revisión](h6-review.md) queda como antecedente histórico. H6 se considera completado en código y revisión. Las validaciones nativas anteriores y las pruebas aisladas de las correcciones permanecen documentadas en sus respectivas secciones. La publicación, sincronización e instalación de la versión corregida quedan pendientes de autorización; los equipos conservan las instalaciones de T23.
+El usuario confirmó la aprobación de la revisión independiente (APPROVED) del working tree sobre `c0e4fd47397c3bb7aad6cdd0c79d327145d3aeff`, con las tres correcciones P1 y sus regresiones. La confirmación se recibió por conversación, sin un informe final adicional. El [informe de la primera revisión](h6-review.md) queda como antecedente histórico. H6 se considera completado en código y revisión. Las validaciones nativas anteriores y las pruebas aisladas de las correcciones permanecen documentadas en sus respectivas secciones. Al momento de la aprobación, la publicación, sincronización e instalación de la versión corregida estaban pendientes de autorización y los equipos conservaban las instalaciones de T23.
+
+## Publicación e instalación de las correcciones (2026-12-23)
+
+El usuario autorizó el commit, push, sincronización e instalación de la versión aprobada. Código publicado en `43ba731547610c76e4b62b818bc33df829e4c247`; ambos clones hicieron fast-forward a esa referencia con árboles limpios. Rust 1.100.1 en Hyprland 0.57.2 y .NET 10.0.405 en Windows verificados. `cargo fmt --check`, build/Clippy/test offline locked (16 unitarias y 3 de proceso PASS, fixture Windows nativo ignorado), fixture plugin y diff check PASS. Una compilación Linux con directorio de destino nuevo reprodujo exactamente el hash de la compilación aprobada.
+
+- Host Linux actualizado y ejecutado desde `~/.local/lib/po-link/po-link-host`, SHA-256 `a0fc53336b2587695763e452e59e47a967e61c907bae7c4d1a8f18f2ab9dca98`. Inventario de dependencias y avisos de licencia actualizados conforme al instalador; manifiesto PASS. Motor Linux `8e211893e23ba7273e726036ed1dc1819a0ef281099d89e2b8a6db429bbbb57a`, unidad systemd y widget sin cambios de código.
+- Windows no requirió sustituir sus binarios porque su fuente permanece idéntica desde `0329529510c4426ba02b07d9836aaa8107bf3f11`. Manifiesto PASS, WPF `BA393F8A2519FCEA908DC180C971C0392A111CCA7BF05BFB90A69DF1AC0E8D89`, renderer `30FB5E5ECA2111ABE778EAC4C8AD436A4B5D8AF18219ACB821D2B0D2A25C986A`, puente `F978CA24A399063E79489F56F5B19BAF0EADB2336BAFC0404D451D5B2BC0FDEE`.
+- Cierre ordenado del video y recuperación del panel antes de actualizar. Respaldo de la instalación previa en `~/.local/state/po-link-h6-approved-backup.WOSDe0/previous-app`; identidad cifrada y permiso de clipboard verificados por hashes iguales antes y después. Se mantuvo la aplicación Windows en segundo plano.
+
+Pruebas nativas de la instalación corregida, ejecutadas con contenido sintético y usando el vínculo existente:
+
+| Prueba | Resultado |
+|---|---|
+| Reconexión con PNG 8192×5000 seleccionado en Omarchy, previa pausa/reanudación del portapapeles | PASS, Windows conservó su texto de referencia |
+| Texto Windows→Omarchy mientras seguía seleccionado el PNG | PASS, misma conexión TLS antes y después |
+| Texto Unicode Omarchy→Windows | PASS exacto |
+| Imagen PNG normal en ambos sentidos | PASS comparación de píxeles Windows y bytes exactos Linux |
+| Selección `wl-copy --sensitive` | PASS, Windows conservó su imagen |
+| Reapertura de sesión interactiva | PASS, ventana recuperada a ubicación previa y salida gliff-1 1690×1370 escala 1 |
+
+Las primeras verificaciones de referencia e imagen normal no fueron concluyentes porque las selecciones cambiaron durante la prueba; al repetirlas con contenido controlado y único, los resultados fueron PASS. Las regresiones de carrera sensible y timeout inicial mantienen su evidencia determinista con compositor aislado. No se repitió la prueba física de bloqueo ni la conmutación de red. Después de finalizar la validación, el usuario informó que Windows ya no estaba disponible para nuevas pruebas. H6 completado y desplegado.
