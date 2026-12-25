@@ -108,3 +108,29 @@ Primera revisión independiente `CHANGES_REQUIRED`; [informe y correcciones](h7-
 Segunda revisión independiente `CHANGES_REQUIRED` por la prioridad inversa (H7 consulta antes de H6 frente a texto/PNG local nuevo de Windows). Se incorporó la referencia H6 a la coordinación por secuencia y una regresión de ambas clases de contenido con archivo Linux vacío. Los comprobadores Windows pasaron. [Segunda corrección y evidencia](h7-review.md#corrección-de-segunda-revisión). Se solicita el dictamen final antes de publicar e instalar.
 
 Tercera revisión independiente `APPROVED`: todos los hallazgos resueltos y sin defectos accionables. [Dictamen final del revisor](h7-review.md#tercera-revisión-independiente). Publicación, sincronización, instalación y smoke final T28 autorizados; el cierre depende de los binarios instalados.
+
+
+## Instalación y smoke final T28
+
+2026-12-25. Código aprobado publicado y sincronizado en main de ambos clones en `6011d8cf59ff9b00c21bd3b63bcb7bb942884abb`. Compilación nativa Windows Release desde ese commit sin advertencias ni errores; comprobadores H7/H6/preferencias PASS. Instalación privada del host y widget Linux y cliente WPF Windows, conservando los motores y puente existentes. Manifiestos SHA-256 de ambas instalaciones verificados. Identidad Linux, DPAPI y archivo de preferencias Windows comparados antes y después con SHA-256 idénticos. H7 habilitado bilateralmente mediante los controles del vínculo.
+
+| Binario instalado | SHA-256 |
+|---|---|
+| Linux po-link-host | `e1ac1dffb9a117e8f1ac219a5ea35b0f2ba4bd3ca88025f0990830c37ae5c187` |
+| Windows PoLink.Windows.dll | `397E05E6E214309EBC52D1F94700ADBA2763E0D47A657D50C5F68D5F669CA633` |
+
+Pruebas finales sobre la conexión Ethernet real y los binarios instalados, con Explorer y Folio nativos. Los hashes de los archivos pegados se verificaron contra los orígenes:
+
+| Dirección | Archivo | SHA-256 |
+|---|---|---|
+| Windows → Linux | prueba á.md | `ff383a187e2018ee5c5cdae7669af76218d1541957f18dae8b2f6c358c2cbb66` |
+| Windows → Linux | sample.pdf | `9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a` |
+| Linux → Windows | documento.pdf | `5f99b41e7601516fd1506d9424a6de4c970acca1e8707f6968f66d5d4a08288c` |
+| Linux → Windows | notas á.md | `750af46f3322a8e135aaf091ffc399df44df9cb4ffcafc39656c74ebfe308b55` |
+| Linux → Windows | vacío.txt | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| Ambas | archivo.zip | `db99d4dc899aa69a54df386dc326087832888d99b9e7991e458d7dd0320ca142` |
+| Ambas | imagen.png | `24ad90307d6274b7ca774775fd4977b126dbaed7470a1be12af54194d0ebbfb7` |
+
+H6 texto UTF-8 y PNG ordinarios PASS en ambas direcciones. La primera copia de Explorer se reintentó después de confirmar el permiso de archivos en la configuración WPF y esperar la sincronización; la prueba de pegado posterior fue correcta. Un comprobador H6 de publicación de texto devolvió inicialmente un error de formato local pese a que el texto ya había llegado con bytes exactos a Linux; se repitió tras la prueba PNG y ambas comprobaciones pasaron. Explorer considera ZIP una carpeta de shell; se ajustó la selección del fixture por nombre y su copia nativa conservó los bytes. Pruebas de formatos y pegados disponibles en `~/.local/state/po-link-h7-evidence/installed-*` y `D:\dev\po-link-h7-native\installed-*`. Se retiró la tarea programada auxiliar Windows. Vídeo habitual reabierto a 1920×1080@60, con preferencias conservadas y host systemd activo.
+
+Respaldos privados de instalación: `~/.local/state/po-link-h7-evidence/linux-install-backup.4Xhny4` y `%LOCALAPPDATA%\po-link\h7-install-backup-e6e79224f72c4817bb40395f1cc6219e`. Se conservan los datos de prueba y cachés administradas. Revisión independiente APPROVED, T28 y H7 completados. La prueba de bloqueo real Windows permanece pendiente por decisión expresa del usuario; la de Omarchy pasó.
