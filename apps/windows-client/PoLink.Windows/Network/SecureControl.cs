@@ -148,6 +148,12 @@ internal static class SecureControl
         return OpenChannelAsync(credential, new { version = 1, type = "clipboard_open", client_token = credential.ClientToken }, "clipboard_opened", cancellationToken);
     }
 
+    public static Task<SslStream> OpenClipboardFilesAsync(LinkCredential credential, CancellationToken cancellationToken)
+    {
+        RequireUsableLink(credential);
+        return OpenChannelAsync(credential, new { version = 1, type = "clipboard_files_open", client_token = credential.ClientToken }, "clipboard_files_opened", cancellationToken);
+    }
+
     public static Task<SslStream> OpenVideoAsync(LinkCredential credential, int maxFps, CancellationToken cancellationToken)
     {
         RequireUsableLink(credential);

@@ -23,6 +23,10 @@ case "$4" in
   pair_status) printf '%s\n' "$MOCK_STATUS" ;;
   clipboard_status) printf '%s\n' "$MOCK_STATUS" ;;
   clipboard_enable) printf '{"version":1,"type":"clipboard_enabled"}\n' ;;
+  clipboard_files_status) printf '%s\n' "$MOCK_STATUS" ;;
+  clipboard_files_enable) printf '{"version":1,"type":"clipboard_files_enabled"}\n' ;;
+  clipboard_files_disable) printf '{"version":1,"type":"clipboard_files_disabled"}\n' ;;
+  clipboard_files_cancel) printf '{"version":1,"type":"clipboard_files_cancelled"}\n' ;;
   clipboard_disable) printf '{"version":1,"type":"clipboard_disabled"}\n' ;;
   pair_revoke) printf '{"version":1,"type":"revoked"}\n' ;;
   *) exit 2 ;;
@@ -57,5 +61,14 @@ MOCK_STATUS='{"version":1,"type":"clipboard_status","enabled":false}'
 [[ $("$control" clipboard-status) == clipboard-off ]]
 "$control" clipboard-enable
 "$control" clipboard-disable
+MOCK_STATUS='{"version":1,"type":"clipboard_files_status","enabled":true,"state":"receiving","transferred":50,"total":100}'
+[[ $("$control" clipboard-files-status) == 'files-on|receiving|50' ]]
+MOCK_STATUS='{"version":1,"type":"clipboard_files_status","enabled":false,"state":"idle","transferred":0,"total":0}'
+[[ $("$control" clipboard-files-status) == 'files-off|idle|0' ]]
+MOCK_STATUS='{"version":1,"type":"clipboard_files_status","enabled":true,"state":"<img>","transferred":0,"total":0}'
+if "$control" clipboard-files-status 2>/dev/null; then exit 1; fi
+"$control" clipboard-files-enable
+"$control" clipboard-files-disable
+"$control" clipboard-files-cancel
 if "$control" 'start;echo injected'; then exit 1; fi
 printf 'PASS fixed actions, service/link statuses and markup-shaped output rejected\n'

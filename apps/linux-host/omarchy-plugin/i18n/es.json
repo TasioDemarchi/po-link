@@ -29,5 +29,19 @@
   "clipboard-on": "Portapapeles compartido habilitado",
   "clipboard-off": "Portapapeles compartido pausado",
   "clipboardEnable": "Activar portapapeles",
-  "clipboardDisable": "Pausar portapapeles"
+  "clipboardDisable": "Pausar portapapeles",
+  "files-on": "Copia de archivos habilitada",
+  "files-off": "Copia de archivos pausada",
+  "filesEnable": "Activar copia de archivos",
+  "filesDisable": "Pausar copia de archivos",
+  "filesCancel": "Cancelar transferencia",
+  "files-sending": "Enviando archivos…",
+  "files-receiving": "Recibiendo archivos…",
+  "files-ready": "Archivos listos para pegar",
+  "files-sent": "Archivos enviados",
+  "files-cancelled": "Transferencia cancelada",
+  "files-capacity": "Espacio o cuota insuficiente",
+  "files-rejected": "El otro equipo rechazó el lote",
+  "files-invalid_selection": "Selección de archivos no admitida",
+  "files-error": "Error de transferencia. Volvé a copiar."
 }

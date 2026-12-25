@@ -16,6 +16,10 @@ BarWidget {
   property string hostState: "checking"
   property string publication: "checking"
   property string clipboardState: "checking"
+  property string filesState: "checking"
+  property string filesTransfer: "idle"
+  property int filesPercent: 0
+  readonly property bool filesTransferring: filesTransfer === "sending" || filesTransfer === "receiving"
   property string confirmation: ""
   property bool actionFailed: false
   readonly property bool serviceActive: hostState === "ready" || hostState === "linked" || hostState === "unavailable" || hostState === "waiting"
@@ -36,9 +40,10 @@ BarWidget {
     if (!statusProcess.running && !actionProcess.running) statusProcess.running = true
     if (!publicationProcess.running && !actionProcess.running) publicationProcess.running = true
     if (!clipboardProcess.running && !actionProcess.running && root.hostState === "linked") clipboardProcess.running = true
+    if (!filesProcess.running && !actionProcess.running && root.hostState === "linked") filesProcess.running = true
   }
   function runAction(action) {
-    if (actionProcess.running || ["start", "stop", "revoke", "publish", "hide", "clipboard-enable", "clipboard-disable"].indexOf(action) < 0) return
+    if (actionProcess.running || ["start", "stop", "revoke", "publish", "hide", "clipboard-enable", "clipboard-disable", "clipboard-files-enable", "clipboard-files-disable", "clipboard-files-cancel"].indexOf(action) < 0) return
     confirmation = ""
     actionFailed = false
     actionProcess.command = ["/usr/bin/bash", root.controlScript, action]
@@ -58,6 +63,8 @@ BarWidget {
       root.acceptStatus(statusOutput.text, code)
       if (root.hostState === "linked" && !clipboardProcess.running && !actionProcess.running) clipboardProcess.running = true
       else if (root.hostState !== "linked") root.clipboardState = "checking"
+      if (root.hostState === "linked" && !filesProcess.running && !actionProcess.running) filesProcess.running = true
+      else if (root.hostState !== "linked") root.filesState = "checking"
     }
   }
   Process {
@@ -76,6 +83,19 @@ BarWidget {
     onExited: function(code) {
       var value = String(clipboardOutput.text).trim()
       root.clipboardState = code === 0 && ["clipboard-on", "clipboard-off"].indexOf(value) >= 0 ? value : "checking"
+    }
+  }
+  Process {
+    id: filesProcess
+    command: ["/usr/bin/bash", root.controlScript, "clipboard-files-status"]
+    stdout: StdioCollector { id: filesOutput; waitForEnd: true }
+    onExited: function(code) {
+      var fields = String(filesOutput.text).trim().split("|")
+      var percent = Number(fields[2])
+      var valid = code === 0 && fields.length === 3 && ["files-on", "files-off"].indexOf(fields[0]) >= 0 && ["idle", "sending", "receiving", "ready", "sent", "cancelled", "capacity", "rejected", "invalid_selection", "error"].indexOf(fields[1]) >= 0 && Number.isInteger(percent) && percent >= 0 && percent <= 100
+      root.filesState = valid ? fields[0] : "checking"
+      root.filesTransfer = valid ? fields[1] : "idle"
+      root.filesPercent = valid ? percent : 0
     }
   }
   Process {
@@ -228,6 +248,42 @@ BarWidget {
           bordered: true
           text: strings.t(root.clipboardState === "clipboard-on" ? "clipboardDisable" : "clipboardEnable")
           onClicked: root.runAction(root.clipboardState === "clipboard-on" ? "clipboard-disable" : "clipboard-enable")
+        }
+        Text {
+          width: parent.width
+          visible: root.hostState === "linked" && root.clipboardState === "clipboard-on" && root.filesState !== "checking"
+          text: strings.t(root.filesState)
+          textFormat: Text.PlainText
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+        Text {
+          width: parent.width
+          visible: root.hostState === "linked" && root.filesState === "files-on" && root.filesTransfer !== "idle"
+          text: strings.t("files-" + root.filesTransfer) + (root.filesTransferring ? " " + root.filesPercent + "%" : "")
+          textFormat: Text.PlainText
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+        Button {
+          width: parent.width
+          visible: root.hostState === "linked" && root.clipboardState === "clipboard-on" && root.filesState !== "checking"
+          enabled: !root.actionBusy
+          bordered: true
+          text: strings.t(root.filesState === "files-on" ? "filesDisable" : "filesEnable")
+          onClicked: root.runAction(root.filesState === "files-on" ? "clipboard-files-disable" : "clipboard-files-enable")
+        }
+        Button {
+          width: parent.width
+          visible: root.hostState === "linked" && root.filesState === "files-on" && root.filesTransferring
+          enabled: !root.actionBusy
+          bordered: true
+          text: strings.t("filesCancel")
+          onClicked: root.runAction("clipboard-files-cancel")
         }
         Button {
           width: parent.width

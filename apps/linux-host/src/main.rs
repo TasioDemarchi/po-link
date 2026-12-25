@@ -1,4 +1,5 @@
 mod clipboard;
+mod clipboard_files;
 mod lan;
 mod power;
 mod protocol;
@@ -241,7 +242,7 @@ fn run_from_arguments() -> io::Result<()> {
     let invalid = || {
         io::Error::new(
         io::ErrorKind::InvalidInput,
-            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix[,IPv4/prefix] [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke|pair_enroll|clipboard_status|clipboard_enable|clipboard_disable",
+            "usage: po-link-host [--inhibit-lid] --socket /absolute/private/directory/control.sock [--lan IPv4/prefix[,IPv4/prefix] [--state-dir /absolute/private/directory]] | --local pair_prepare|pair_status|pair_revoke|pair_enroll|clipboard_status|clipboard_enable|clipboard_disable|clipboard_files_status|clipboard_files_enable|clipboard_files_disable|clipboard_files_cancel",
     )
     };
     let mut flag = args.next().ok_or_else(invalid)?;

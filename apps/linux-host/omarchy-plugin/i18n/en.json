@@ -29,5 +29,19 @@
   "clipboard-on": "Shared clipboard enabled",
   "clipboard-off": "Shared clipboard paused",
   "clipboardEnable": "Enable shared clipboard",
-  "clipboardDisable": "Pause shared clipboard"
+  "clipboardDisable": "Pause shared clipboard",
+  "files-on": "File copying enabled",
+  "files-off": "File copying paused",
+  "filesEnable": "Enable file copying",
+  "filesDisable": "Pause file copying",
+  "filesCancel": "Cancel transfer",
+  "files-sending": "Sending files…",
+  "files-receiving": "Receiving files…",
+  "files-ready": "Files ready to paste",
+  "files-sent": "Files sent",
+  "files-cancelled": "Transfer cancelled",
+  "files-capacity": "Insufficient disk space or quota",
+  "files-rejected": "The other device rejected the batch",
+  "files-invalid_selection": "Unsupported file selection",
+  "files-error": "Transfer failed. Copy again."
 }

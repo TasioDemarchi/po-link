@@ -86,13 +86,23 @@ fn write_frame(stream: &mut impl Write, item: Option<&Item>) -> io::Result<()> {
     stream.flush()
 }
 
-mod wayland;
+pub(crate) mod wayland;
+
+// Serialize final local publication between the two clipboard channels.
+pub(crate) static PUBLISH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn read_selection() -> io::Result<Option<Item>> {
     wayland::read_selection_at(None)
 }
 
 fn apply_selection(item: &Item) -> io::Result<()> {
+    let _gate = PUBLISH_LOCK.lock().unwrap();
+    if !crate::power::desktop_unlocked() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "desktop locked",
+        ));
+    }
     let mut child = Command::new("/usr/bin/timeout")
         .args(["3s", "/usr/bin/wl-copy", "--type", item.mime()])
         .stdin(Stdio::piped())
@@ -202,12 +212,22 @@ impl Drop for Session {
 // Tied to the exact current token hash, so a new pairing can never inherit
 // consent granted to a previous credential.
 pub fn enabled(directory: &Path, digest: Option<[u8; 32]>) -> bool {
-    digest.is_some_and(|digest| {
-        fs::read(directory.join("clipboard-enabled")).is_ok_and(|data| data == digest)
-    })
+    permission_enabled(&directory.join("clipboard-enabled"), digest)
 }
 
 pub fn enable(directory: &Path, digest: [u8; 32]) -> io::Result<()> {
+    permission_enable(&directory.join("clipboard-enabled"), digest)
+}
+
+pub fn disable(directory: &Path) -> io::Result<()> {
+    permission_disable(&directory.join("clipboard-enabled"))
+}
+
+pub(crate) fn permission_enabled(path: &Path, digest: Option<[u8; 32]>) -> bool {
+    digest.is_some_and(|digest| fs::read(path).is_ok_and(|data| data == digest))
+}
+
+pub(crate) fn permission_enable(path: &Path, digest: [u8; 32]) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -215,15 +235,16 @@ pub fn enable(directory: &Path, digest: [u8; 32]) -> io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(directory.join("clipboard-enabled"))?;
+        .open(path)?;
     file.write_all(&digest)?;
     file.sync_all()
 }
 
-pub fn disable(directory: &Path) -> io::Result<()> {
-    match fs::remove_file(directory.join("clipboard-enabled")) {
+pub(crate) fn permission_disable(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
+        Err(error) => Err(error),
     }
 }
 

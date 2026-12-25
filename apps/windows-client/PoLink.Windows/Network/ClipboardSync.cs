@@ -66,7 +66,7 @@ internal sealed record ClipboardItem(byte Kind, byte[] Bytes)
     {
         var data = System.Windows.Clipboard.GetDataObject();
         if (data is null || data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false) ||
-            ExcludedFromHistory(data) || data.GetDataPresent(DataFormats.FileDrop, false)) return null;
+            ExcludedFromHistory(data) || HasFileFormats(data)) return null;
         if (data.GetDataPresent("PNG", false))
         {
             var png = data.GetData("PNG", false);
@@ -98,7 +98,11 @@ internal sealed record ClipboardItem(byte Kind, byte[] Bytes)
         return null;
     }
 
-    private static bool ExcludedFromHistory(System.Windows.IDataObject data)
+    internal static bool HasFileFormats(System.Windows.IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop, false) || data.GetDataPresent("FileGroupDescriptor", false) ||
+        data.GetDataPresent("FileGroupDescriptorW", false) || data.GetDataPresent("FileContents", false);
+
+    internal static bool ExcludedFromHistory(System.Windows.IDataObject data)
     {
         if (!data.GetDataPresent("CanIncludeInClipboardHistory", false)) return false;
         var value = data.GetData("CanIncludeInClipboardHistory", false);
@@ -137,16 +141,18 @@ internal sealed class ClipboardSync : IDisposable
 {
     private readonly Func<LinkCredential?> link;
     private readonly Action<string> report;
+    private readonly ClipboardRoundCoordinator rounds;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private CancellationTokenSource? operation;
     private LinkCredential? activeLink;
     private bool disposed;
     private DateTime retryAfter;
 
-    internal ClipboardSync(Func<LinkCredential?> link, Action<string> report)
+    internal ClipboardSync(Func<LinkCredential?> link, Action<string> report, ClipboardRoundCoordinator? rounds = null)
     {
         this.link = link;
         this.report = report;
+        this.rounds = rounds ?? new ClipboardRoundCoordinator();
         timer.Tick += (_, _) => Refresh();
         timer.Start();
     }
@@ -175,37 +181,83 @@ internal sealed class ClipboardSync : IDisposable
             report("Conectando…");
             var connected = await SecureControl.ReconnectAsync(credential, token);
             using var channel = await SecureControl.OpenClipboardAsync(connected, token);
-            var sequence = GetClipboardSequenceNumber();
-            if (await ExchangeAsync(channel, null, token) is not null) throw new InvalidDataException();
+            uint sequence;
+            await rounds.Gate.WaitAsync(token);
+            try
+            {
+                if (!DesktopUnlocked() || link() != credential) throw new OperationCanceledException();
+                sequence = GetClipboardSequenceNumber();
+                if (await ExchangeAsync(channel, null, token) is not null) throw new InvalidDataException();
+                rounds.TextReady(credential, sequence);
+            }
+            finally { rounds.Gate.Release(); }
             report("Sincronizando");
             while (!token.IsCancellationRequested && DesktopUnlocked() && link() == credential)
             {
-                var current = GetClipboardSequenceNumber();
-                ClipboardItem? outgoing = null;
-                if (current != 0 && current != sequence)
+                await rounds.Gate.WaitAsync(token);
+                try
                 {
-                    outgoing = ClipboardItem.Capture();
-                    // A local change during rendering is observed on the next round.
-                    sequence = current;
+                    token.ThrowIfCancellationRequested();
+                    if (!DesktopUnlocked() || link() != credential) break;
+                    var current = GetClipboardSequenceNumber();
+                    var deferred = rounds.TakeReleased(credential, current);
+                    if (deferred is not null && DesktopUnlocked() && link() == credential && GetClipboardSequenceNumber() == current)
+                    {
+                        deferred.Apply();
+                        current = sequence = GetClipboardSequenceNumber();
+                    }
+                    var filePendingAtStart = rounds.PendingLocalFile(credential, current);
+                    ClipboardItem? outgoing = null;
+                    if (current != 0 && current != sequence)
+                    {
+                        outgoing = ClipboardItem.Capture();
+                        if (GetClipboardSequenceNumber() != current) outgoing = null;
+                        // A local change during rendering is observed on the next round.
+                        sequence = current;
+                    }
+                    if (!DesktopUnlocked() || link() != credential) break;
+                    var incoming = await ExchangeAsync(channel, outgoing, token);
+                    token.ThrowIfCancellationRequested();
+                    if (!DesktopUnlocked() || link() != credential) break;
+                    rounds.TextProcessed(credential, sequence);
+                    if (incoming is not null && GetClipboardSequenceNumber() == sequence)
+                    {
+                        // A FileDrop can be new even though H6 has recorded the
+                        // sequence. Preserve it for the file round, including
+                        // when the ordinary exchange started first.
+                        var priority = filePendingAtStart || rounds.PendingLocalFile(credential, sequence);
+                        var apply = true;
+                        if (priority)
+                        {
+                            try
+                            {
+                                var selected = FileClipboardNative.Capture();
+                                apply = selected.Sequence == sequence &&
+                                    (selected.Kind != FileSelectionKind.Local || !rounds.DeferIncoming(credential, sequence, incoming, filePendingAtStart));
+                            }
+                            catch (ClipboardSelectionChangedException) { apply = false; }
+                            catch (ExternalException error) when (error.ErrorCode == unchecked((int)0x800401D0)) { apply = false; }
+                        }
+                        if (apply && GetClipboardSequenceNumber() == sequence)
+                        {
+                            incoming.Apply();
+                            sequence = GetClipboardSequenceNumber();
+                            rounds.TextProcessed(credential, sequence);
+                        }
+                    }
                 }
-                var incoming = await ExchangeAsync(channel, outgoing, token);
-                token.ThrowIfCancellationRequested();
-                if (!DesktopUnlocked() || link() != credential) break;
-                if (incoming is not null && GetClipboardSequenceNumber() == sequence)
-                {
-                    incoming.Apply();
-                    sequence = GetClipboardSequenceNumber();
-                }
+                finally { rounds.Gate.Release(); }
                 await Task.Delay(TimeSpan.FromSeconds(1), token);
             }
         }
         catch (SecureControlException error) when (error.Code == "clipboard_disabled") { report("Habilitá el portapapeles en Omarchy"); }
-        catch (Exception error) when (error is IOException or SocketException or AuthenticationException or OperationCanceledException or ExternalException or ArgumentException or InvalidOperationException or NotSupportedException or System.Security.Cryptography.CryptographicException)
+        catch (Exception error) when (error is IOException or InvalidDataException or SocketException or AuthenticationException or OperationCanceledException or ExternalException or ArgumentException or InvalidOperationException or NotSupportedException or System.Security.Cryptography.CryptographicException)
         {
             report(token.IsCancellationRequested ? "Pausado" : "Esperando equipo disponible");
         }
         finally
         {
+            rounds.TextDisconnected(credential);
             retryAfter = DateTime.UtcNow.AddSeconds(token.IsCancellationRequested ? 0 : 3);
             operation = null;
             activeLink = null;
@@ -228,7 +280,7 @@ internal sealed class ClipboardSync : IDisposable
         operation?.Cancel();
     }
 
-    private static bool DesktopUnlocked()
+    internal static bool DesktopUnlocked()
     {
         var desktop = OpenInputDesktop(0, false, 1); // DESKTOP_READOBJECTS
         if (desktop == IntPtr.Zero) return false;
@@ -241,7 +293,7 @@ internal sealed class ClipboardSync : IDisposable
         finally { CloseDesktop(desktop); }
     }
 
-    [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] internal static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -54,6 +54,40 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         ClipboardStatus = status;
         Notify();
     }
+    private bool clipboardFilesEnabled;
+    public bool ClipboardFilesEnabled
+    {
+        get => clipboardFilesEnabled;
+        set
+        {
+            if (value == clipboardFilesEnabled || !HasLink || CancellationPending || (value && !ClipboardEnabled)) return;
+            if (credential is null || IsPreview) return;
+            try
+            {
+                FileClipboardConsent.Set(credential, value);
+                clipboardFilesEnabled = value;
+                PreferencesStatus = "";
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                if (!value) clipboardFilesEnabled = false;
+                PreferencesStatus = "No se pudo guardar el permiso de archivos.";
+            }
+            Notify();
+        }
+    }
+    public bool CanToggleClipboardFiles => HasLink && ClipboardEnabled && !CancellationPending;
+    public string ClipboardFilesStatus { get; private set; } = "Pausado";
+    public bool ClipboardFilesTransferring { get; private set; }
+    internal LinkCredential? ClipboardFilesCredential => ClipboardFilesEnabled ? ClipboardCredential : null;
+    internal Action? CancelFileTransfer { get; set; }
+    internal void SetClipboardFilesStatus(string status, bool transferring)
+    {
+        if (ClipboardFilesStatus == status && ClipboardFilesTransferring == transferring) return;
+        ClipboardFilesStatus = status;
+        ClipboardFilesTransferring = transferring;
+        Notify();
+    }
     public bool BackgroundStartup
     {
         get => IsLive && ClipboardStartup.IsEnabled;
@@ -183,6 +217,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     public ICommand Disconnect { get; }
     public ICommand OpenVideo { get; }
     public ICommand CloseVideo { get; }
+    public ICommand CancelClipboardFiles { get; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? ScreenChanged;
@@ -216,6 +251,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         Disconnect = new PreviewCommand(_ => NavigateTo(PreviewScreen.Home));
         OpenVideo = new PreviewCommand(parameter => StartVideo(parameter?.ToString() == "30" ? 30 : 60));
         CloseVideo = new PreviewCommand(_ => StopVideo());
+        CancelClipboardFiles = new PreviewCommand(_ => CancelFileTransfer?.Invoke());
     }
 
     private void SetVideoFps(int fps)
@@ -258,6 +294,7 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
         DeviceNameInput = device.Name;
         videoFps = device.VideoFps;
         clipboardEnabled = device.ClipboardSync;
+        clipboardFilesEnabled = credential is { CancellationPending: false } && FileClipboardConsent.Enabled(credential);
     }
 
     private void SaveDevicePreferences()
@@ -853,6 +890,8 @@ public sealed class PreviewViewModel : INotifyPropertyChanged
     {
         StopVideo();
         LinkCredentialStore.Delete();
+        try { FileClipboardConsent.Clear(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         if (credential is { } old && preferences.Devices.TryGetValue(old.HostFingerprint, out var device) && device.ClipboardSync)
         {
             preferences.Devices[old.HostFingerprint] = device with { ClipboardSync = false };

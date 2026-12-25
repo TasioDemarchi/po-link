@@ -42,6 +42,15 @@ case "${1:-}" in
         command=${1//-/_}
         response=$(timeout 10s "$host" --socket "$socket" --local "$command" 2>/dev/null)
         jq -e --arg expected "${command}d" '.version == 1 and .type == $expected' <<<"$response" >/dev/null 2>&1 ;;
+    clipboard-files-status)
+        response=$(timeout 6s "$host" --socket "$socket" --local clipboard_files_status 2>/dev/null)
+        jq -er 'if .version == 1 and .type == "clipboard_files_status" and (.enabled | type) == "boolean" and (.state | IN("idle", "sending", "receiving", "ready", "sent", "cancelled", "capacity", "rejected", "invalid_selection", "error")) and (.total | type) == "number" and (.transferred | type) == "number" and .total >= 0 and .total <= 1073741824 and .transferred >= 0 and .transferred <= .total then [(if .enabled then "files-on" else "files-off" end), .state, (if .total > 0 then (100 * .transferred / .total | floor) else 0 end | tostring)] | join("|") else error("invalid files status") end' <<<"$response" ;;
+    clipboard-files-enable|clipboard-files-disable|clipboard-files-cancel)
+        command=${1//-/_}
+        expected="${command}d"
+        if [[ $command == clipboard_files_cancel ]]; then expected=clipboard_files_cancelled; fi
+        response=$(timeout 10s "$host" --socket "$socket" --local "$command" 2>/dev/null)
+        jq -e --arg expected "$expected" '.version == 1 and .type == $expected' <<<"$response" >/dev/null 2>&1 ;;
     start|stop)
         timeout 75s systemctl --user "$1" "$unit" >/dev/null 2>&1 ;;
     revoke)

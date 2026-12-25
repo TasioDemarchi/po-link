@@ -1,4 +1,6 @@
-use crate::{clipboard, exchange, lan::LanAddress, protocol, video, IO_TIMEOUT, STOP};
+use crate::{
+    clipboard, clipboard_files, exchange, lan::LanAddress, protocol, video, IO_TIMEOUT, STOP,
+};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -305,6 +307,10 @@ pub struct Security {
     engine: Option<PathBuf>,
     video: Option<video::Session>,
     clipboard: Option<clipboard::Session>,
+    clipboard_files: Option<clipboard_files::Session>,
+    files_status: clipboard_files::Status,
+    files_maintenance: Option<clipboard_files::Maintenance>,
+    next_files_maintenance: Instant,
     lid_policy: bool,
 }
 
@@ -312,6 +318,9 @@ impl Security {
     pub fn bind(scope: LanAddress, directory: PathBuf, lid_policy: bool) -> io::Result<Self> {
         let store = Store::open(directory)?;
         let identity = store.load()?;
+        if clipboard_files::recover_cache(&store.directory.join("clipboard-files")).is_err() {
+            eprintln!("file clipboard cache recovery failed");
+        }
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])
@@ -346,6 +355,10 @@ impl Security {
             engine,
             video: None,
             clipboard: None,
+            clipboard_files: None,
+            files_status: clipboard_files::Status::idle(),
+            files_maintenance: None,
+            next_files_maintenance: Instant::now(),
             lid_policy,
         })
     }
@@ -390,11 +403,45 @@ impl Security {
                 }
             }
             "clipboard_disable" => {
+                self.stop_files();
                 self.clipboard.take();
                 match clipboard::disable(&self.store.directory) {
                     Ok(()) => json!({"version":1,"type":"clipboard_disabled"}),
                     Err(_) => protocol::error("storage_error"),
                 }
+            }
+            "clipboard_files_status" => {
+                let status = self
+                    .clipboard_files
+                    .as_ref()
+                    .map_or(self.files_status, |session| session.status());
+                json!({"version":1,"type":"clipboard_files_status","enabled": self.files_enabled(), "state":status.state,"transferred":status.transferred,"total":status.total})
+            }
+            "clipboard_files_enable" => {
+                let Some(digest) = self.identity.client_digest else {
+                    return protocol::error("unauthorized");
+                };
+                if !self.clipboard_enabled() {
+                    return protocol::error("clipboard_disabled");
+                }
+                match clipboard::permission_enable(&self.files_permission(), digest) {
+                    Ok(()) => {
+                        self.files_status = clipboard_files::Status::idle();
+                        json!({"version":1,"type":"clipboard_files_enabled"})
+                    }
+                    Err(_) => protocol::error("storage_error"),
+                }
+            }
+            "clipboard_files_disable" => {
+                self.stop_files();
+                match clipboard::permission_disable(&self.files_permission()) {
+                    Ok(()) => json!({"version":1,"type":"clipboard_files_disabled"}),
+                    Err(_) => protocol::error("storage_error"),
+                }
+            }
+            "clipboard_files_cancel" => {
+                self.stop_files();
+                json!({"version":1,"type":"clipboard_files_cancelled"})
             }
             _ => protocol::handle(data),
         }
@@ -521,6 +568,10 @@ impl Security {
     }
 
     fn change_digest(&mut self, digest: Option<[u8; 32]>) -> io::Result<()> {
+        // A file permission cannot survive re-pairing, even with a reused token.
+        if digest.is_some() {
+            clipboard::permission_disable(&self.files_permission())?;
+        }
         let previous = self.identity.client_digest;
         self.identity.client_digest = digest;
         if let Err(error) = self.store.save(&self.identity) {
@@ -536,11 +587,34 @@ impl Security {
         clipboard::enabled(&self.store.directory, self.identity.client_digest)
     }
 
+    fn files_permission(&self) -> PathBuf {
+        self.store.directory.join("clipboard-files-enabled")
+    }
+
+    fn files_enabled(&self) -> bool {
+        self.clipboard_enabled()
+            && clipboard::permission_enabled(&self.files_permission(), self.identity.client_digest)
+    }
+
+    fn stop_files(&mut self) {
+        self.files_maintenance.take();
+        if let Some(session) = self.clipboard_files.take() {
+            let status = session.status();
+            drop(session);
+            self.files_status = clipboard_files::Status {
+                state: "cancelled",
+                ..status
+            };
+        }
+    }
+
     fn revoke(&mut self) -> Value {
         match self.change_digest(None) {
             Ok(()) => {
-                self.video.take();
+                self.stop_files();
                 self.clipboard.take();
+                self.video.take();
+                let _ = clipboard::permission_disable(&self.files_permission());
                 json!({"version":1,"type":"revoked"})
             }
             Err(_) => protocol::error("storage_error"),
@@ -578,6 +652,7 @@ impl Security {
                 | "video_open"
                 | "interactive_open"
                 | "clipboard_open"
+                | "clipboard_files_open"
         ) {
             return protocol::error("unsupported_type");
         }
@@ -647,6 +722,18 @@ impl Security {
                 return protocol::error("clipboard_busy");
             }
             json!({"version":1,"type":"clipboard_opened"})
+        } else if request.kind == "clipboard_files_open" {
+            if !self.files_enabled() {
+                return protocol::error("clipboard_files_disabled");
+            }
+            if self
+                .clipboard_files
+                .as_ref()
+                .is_some_and(|session| !session.finished())
+            {
+                return protocol::error("clipboard_files_busy");
+            }
+            json!({"version":1,"type":"clipboard_files_opened"})
         } else if matches!(request.kind.as_str(), "video_open" | "interactive_open") {
             let interactive = request.kind == "interactive_open";
             let Some(fps @ (30 | 60)) = max_fps else {
@@ -690,6 +777,24 @@ impl Security {
                 self.approval = None;
             }
         }
+        if self.next_files_maintenance <= Instant::now()
+            && self.files_enabled()
+            && self
+                .clipboard_files
+                .as_ref()
+                .is_none_or(clipboard_files::Session::finished)
+            && self
+                .files_maintenance
+                .as_ref()
+                .is_none_or(clipboard_files::Maintenance::finished)
+        {
+            self.next_files_maintenance = Instant::now() + Duration::from_secs(60);
+            self.files_maintenance.take();
+            let root = self.store.directory.join("clipboard-files");
+            if root.is_dir() {
+                self.files_maintenance = clipboard_files::Maintenance::start(root).ok();
+            }
+        }
         match self.listener.accept() {
             Ok((stream, peer)) if self.scope.contains(peer) => {
                 if let Err(error) = self.accept(stream, peer.ip()) {
@@ -718,13 +823,26 @@ impl Security {
         let mut tls = StreamOwned::new(connection, wire);
         let mut engine = None;
         let mut clipboard_opened = false;
+        let mut files_opened = false;
         exchange(&mut tls, |data| {
             let response = self.remote(data, &mut engine, peer);
             clipboard_opened = response["type"] == "clipboard_opened";
+            files_opened = response["type"] == "clipboard_files_opened";
             response
         })?;
         if clipboard_opened {
             self.clipboard = Some(clipboard::Session::start(tls.conn, tls.sock.stream)?);
+            return Ok(());
+        }
+        if files_opened {
+            // Join the prior worker before recovering its private partials.
+            self.files_maintenance.take();
+            self.clipboard_files.take();
+            self.clipboard_files = Some(clipboard_files::Session::start(
+                tls.conn,
+                tls.sock.stream,
+                self.store.directory.join("clipboard-files"),
+            )?);
             return Ok(());
         }
         if let Some(engine) = engine {
@@ -733,6 +851,14 @@ impl Security {
         }
         tls.conn.send_close_notify();
         tls.flush()
+    }
+}
+
+impl Drop for Security {
+    fn drop(&mut self) {
+        self.stop_files();
+        self.clipboard.take();
+        self.video.take();
     }
 }
 
@@ -779,6 +905,10 @@ pub fn local_command(path: &Path, command: &str) -> io::Result<()> {
             | "clipboard_status"
             | "clipboard_enable"
             | "clipboard_disable"
+            | "clipboard_files_status"
+            | "clipboard_files_enable"
+            | "clipboard_files_disable"
+            | "clipboard_files_cancel"
     ) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -846,6 +976,10 @@ mod tests {
             engine: None,
             video: None,
             clipboard: None,
+            clipboard_files: None,
+            files_status: clipboard_files::Status::idle(),
+            files_maintenance: None,
+            next_files_maintenance: Instant::now(),
             lid_policy: false,
         }
     }
@@ -896,6 +1030,99 @@ mod tests {
         assert_eq!(
             security.remote(request.as_bytes(), &mut engine, peer),
             protocol::error("unauthorized")
+        );
+    }
+
+    #[test]
+    fn file_clipboard_requires_separate_consent_and_revoke_clears_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut security = approval_server(directory.path().to_path_buf());
+        let token = [53; 32];
+        let request = json!({"version":1,"type":"clipboard_files_open","client_token":hex(&token)})
+            .to_string();
+        let ordinary =
+            json!({"version":1,"type":"clipboard_open","client_token":hex(&token)}).to_string();
+        let peer = "192.168.1.2".parse().unwrap();
+        let mut engine = None;
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("unauthorized")
+        );
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_files_enable"}"#),
+            protocol::error("unauthorized")
+        );
+        security.change_digest(Some(hash(&token))).unwrap();
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_files_enable"}"#),
+            protocol::error("clipboard_disabled")
+        );
+        security.local(br#"{"version":1,"type":"clipboard_enable"}"#);
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_files_disabled")
+        );
+        assert_eq!(
+            security.remote(ordinary.as_bytes(), &mut engine, peer)["type"],
+            "clipboard_opened"
+        );
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_files_enable"}"#)["type"],
+            "clipboard_files_enabled"
+        );
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer)["type"],
+            "clipboard_files_opened"
+        );
+        assert_eq!(
+            security.local(br#"{"version":1,"type":"clipboard_files_status"}"#)["enabled"],
+            true
+        );
+        security.local(br#"{"version":1,"type":"clipboard_disable"}"#);
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_files_disabled")
+        );
+        security.local(br#"{"version":1,"type":"clipboard_enable"}"#);
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer)["type"],
+            "clipboard_files_opened"
+        );
+        security.local(br#"{"version":1,"type":"clipboard_files_disable"}"#);
+        assert_eq!(
+            security.remote(ordinary.as_bytes(), &mut engine, peer)["type"],
+            "clipboard_opened"
+        );
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_files_disabled")
+        );
+        security.local(br#"{"version":1,"type":"clipboard_files_enable"}"#);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer_socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (active_socket, _) = listener.accept().unwrap();
+        peer_socket
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        security.clipboard_files =
+            Some(clipboard_files::Session::blocked_fixture(active_socket).unwrap());
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_files_busy")
+        );
+        security.revoke();
+        assert_eq!(peer_socket.read(&mut [0u8; 1]).unwrap(), 0);
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("unauthorized")
+        );
+        security.change_digest(Some(hash(&token))).unwrap();
+        security.local(br#"{"version":1,"type":"clipboard_enable"}"#);
+        assert_eq!(
+            security.remote(request.as_bytes(), &mut engine, peer),
+            protocol::error("clipboard_files_disabled")
         );
     }
 

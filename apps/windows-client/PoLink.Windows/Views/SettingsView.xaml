@@ -53,6 +53,15 @@
                         <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ClipboardEnabled, Mode=TwoWay}" AutomationProperties.Name="Portapapeles compartido" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0"><TextBlock Text="Copia de archivos" Style="{StaticResource Title}"/><TextBlock Text="{Binding ClipboardFilesStatus}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ClipboardFilesEnabled, Mode=TwoWay}" IsEnabled="{Binding CanToggleClipboardFiles}" AutomationProperties.Name="Copia de archivos" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Button Content="Cancelar transferencia" Command="{Binding CancelClipboardFiles}" Visibility="{Binding ClipboardFilesTransferring, Converter={StaticResource BoolVisibility}}" HorizontalAlignment="Right" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
                 <Border Style="{StaticResource CardStyle}" Background="{StaticResource SurfaceLow}">
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

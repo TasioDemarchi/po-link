@@ -138,3 +138,19 @@ socket="$XDG_RUNTIME_DIR/po-link/control.sock"
 ```
 
 Revocar el vínculo invalida el permiso, y un nuevo vínculo requiere habilitarlo otra vez. El canal es independiente de video y comprueba el estado de bloqueo de Omarchy. Los contenidos se mantienen en memoria; el gestor local de portapapeles puede conservar los ítems según su configuración. [Contrato](../../protocol/v1/connection.md#portapapeles-h6) y [plan](../../docs/h6-portapapeles.md).
+
+
+## Portapapeles de archivos H7 (T25)
+
+El servicio Linux incorpora un canal TLS adicional en el mismo puerto, con permiso por vínculo independiente y subordinado a H6. Desde la configuración habitual del host (una vez instalado el hito completo):
+
+```bash
+host="$HOME/.local/lib/po-link/po-link-host"
+socket="$XDG_RUNTIME_DIR/po-link/control.sock"
+"$host" --socket "$socket" --local clipboard_files_status
+"$host" --socket "$socket" --local clipboard_files_enable
+"$host" --socket "$socket" --local clipboard_files_cancel
+"$host" --socket "$socket" --local clipboard_files_disable
+```
+
+El widget permite activar, pausar y cancelar, y muestra progreso en porcentajes y estados acotados. Se admite hasta 1 GiB de archivos regulares por lote (máximo 100), con caché privada `clipboard-files` bajo `--state-dir`, cuota de 2 GiB y retención temporal. El host omite corte, archivos especiales y ofertas sensibles. El cliente Windows necesita T26 para utilizar el canal. El [contrato](../../protocol/v1/connection.md#portapapeles-de-archivos-h7-t24t25) y el [plan H7](../../docs/h7-portapapeles-archivos.md) detallan las garantías, las pruebas aisladas y la validación pendiente.

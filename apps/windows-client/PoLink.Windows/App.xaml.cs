@@ -9,6 +9,7 @@ public partial class App : Application
 {
     private FileStream? instanceLock;
     private ClipboardSync? clipboard;
+    private FileClipboardSync? clipboardFiles;
     private System.Windows.Forms.NotifyIcon? tray;
     private System.Drawing.Icon? trayIcon;
     private EventWaitHandle? activation;
@@ -59,15 +60,22 @@ public partial class App : Application
         MainWindow = window;
         if (live)
         {
-            clipboard = new ClipboardSync(() => preview.ClipboardCredential, preview.SetClipboardStatus);
+            var clipboardRounds = new ClipboardRoundCoordinator();
+            clipboard = new ClipboardSync(() => preview.ClipboardCredential, preview.SetClipboardStatus, clipboardRounds);
+            clipboardFiles = new FileClipboardSync(() => preview.ClipboardFilesCredential, preview.SetClipboardFilesStatus, clipboardRounds);
+            preview.CancelFileTransfer = clipboardFiles.Cancel;
             trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
             tray = new System.Windows.Forms.NotifyIcon { Icon = trayIcon, Text = "po-link", Visible = true };
             var menu = new System.Windows.Forms.ContextMenuStrip();
             var open = menu.Items.Add("Abrir po-link");
             var toggle = menu.Items.Add("Portapapeles compartido");
+            var files = menu.Items.Add("Copia de archivos");
+            var filesCancel = menu.Items.Add("Cancelar transferencia");
             var exit = menu.Items.Add("Salir");
             open.Click += (_, _) => window.ShowFromTray();
             toggle.Click += (_, _) => preview.ClipboardEnabled = !preview.ClipboardEnabled;
+            files.Click += (_, _) => preview.ClipboardFilesEnabled = !preview.ClipboardFilesEnabled;
+            filesCancel.Click += (_, _) => clipboardFiles.Cancel();
             exit.Click += (_, _) => window.ExitFromTray();
             tray.DoubleClick += (_, _) => window.ShowFromTray();
             tray.ContextMenuStrip = menu;
@@ -78,8 +86,13 @@ public partial class App : Application
             {
                 toggle.Text = preview.ClipboardEnabled ? "Pausar portapapeles" : "Activar portapapeles";
                 toggle.Enabled = preview.HasLink && !preview.CancellationPending;
-                tray.Text = $"po-link · {preview.ClipboardStatus}";
+                files.Text = preview.ClipboardFilesEnabled ? "Pausar copia de archivos" : "Activar copia de archivos";
+                files.Enabled = preview.CanToggleClipboardFiles;
+                filesCancel.Visible = preview.ClipboardFilesTransferring;
+                var status = preview.ClipboardFilesEnabled && preview.ClipboardEnabled ? preview.ClipboardFilesStatus : preview.ClipboardStatus;
+                tray.Text = $"po-link · {status}";
                 clipboard.Refresh();
+                clipboardFiles.Refresh();
             }
             preview.PropertyChanged += (_, _) => UpdateTray();
             UpdateTray();
@@ -95,6 +108,7 @@ public partial class App : Application
     {
         activationWait?.Unregister(null);
         activation?.Dispose();
+        clipboardFiles?.Dispose();
         clipboard?.Dispose();
         if (tray is not null)
         {

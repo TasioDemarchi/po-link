@@ -8,6 +8,16 @@ if (Environment.GetEnvironmentVariable("PO_LINK_TEST_VIDEO_CHILD") is { } childM
     VideoReviewRegression.RunChild(args, childMode);
     return;
 }
+if (args is ["--file-clipboard-check"])
+{
+    await FileClipboardRegression.Run();
+    return;
+}
+if (args is ["--file-clipboard-native", var fileAction, var directory])
+{
+    FileClipboardRegression.Native(fileAction, directory);
+    return;
+}
 if (args is ["--clipboard-native", var action, var kind, var path])
 {
     ClipboardRegression.Native(action, byte.Parse(kind), path);
